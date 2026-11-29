@@ -1,0 +1,35 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Next.js
+apps/web/.next/
+apps/web/out/
+build/
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+apps/web/.env*
+!apps/web/.env.example
+apps/backend/.env*
+!apps/backend/.env.example
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.log
+.vscode/
+
+# Markdown files (exclude all except README.md)
+*.md
+!README.md
