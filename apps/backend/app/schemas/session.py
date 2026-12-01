@@ -32,6 +32,41 @@ class RecordEventRequest(BaseModel):
     payload: dict[str, Any] = Field(default_factory=dict)
 
 
+class AssistantMessageRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=2000)
+
+
+class VerificationCheck(BaseModel):
+    name: str
+    passed: bool
+    detail: str = ""
+
+
+class VerificationResult(BaseModel):
+    status: Literal["PASSED", "FAILED", "INFRA_ERROR"]
+    passed: bool
+    passed_count: int = 0
+    total_count: int = 0
+    checks: list[VerificationCheck] = Field(default_factory=list)
+    stdout: str = ""
+    stderr: str = ""
+    runner: str = "vercel-sandbox"
+
+
+class ScorecardResponse(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    id: str
+    session_id: str
+    user_id: str
+    overall_score: float
+    dimension_scores: dict[str, float]
+    qualitative_feedback: str
+    remediation_resource_ids: list[str] = Field(default_factory=list)
+    verification: dict[str, Any] | None = None
+    created_at: str
+
+
 class SessionSummaryResponse(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
