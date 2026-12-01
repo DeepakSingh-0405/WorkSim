@@ -13,4 +13,6 @@ async def health_check() -> dict[str, object]:
         "service": "worksim-backend",
         "environment": settings.app_env,
         "supabase_configured": settings.supabase_configured,
+        "ai_configured": settings.ai_configured,
+        "sandbox_configured": settings.sandbox_configured,
     }

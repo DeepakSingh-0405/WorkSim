@@ -9,6 +9,8 @@ dependencies = [
     "pydantic-settings>=2.6.0",
     "httpx>=0.28.0",
     "supabase>=2.10.0",
+    "litellm>=1.100.0",
+    "vercel>=0.13.0",
 ]
 
 [dependency-groups]
