@@ -20,7 +20,7 @@ export function getApiBaseUrl() {
 
 export async function apiFetch(
   path,
-  { method = "GET", body, headers = {}, accessToken, signal, timeoutMs = 8000 } = {},
+  { method = "GET", body, headers = {}, accessToken, signal, timeoutMs = 15000 } = {},
 ) {
   const baseUrl = getApiBaseUrl();
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
@@ -156,6 +156,52 @@ export function submitSessionWork(accessToken, sessionId, files, { signal } = {}
     method: "POST",
     accessToken,
     body: { files },
+    signal,
+  });
+}
+
+export function listMySessions(accessToken, { signal } = {}) {
+  return apiFetch("/api/sessions", { accessToken, signal });
+}
+
+export function askSessionAssistant(accessToken, sessionId, message, { signal } = {}) {
+  return apiFetch(`/api/sessions/${encodeURIComponent(sessionId)}/assistant`, {
+    method: "POST",
+    accessToken,
+    body: { message },
+    signal,
+    timeoutMs: 30000,
+  });
+}
+
+export function evaluateSessionWork(accessToken, sessionId, { signal } = {}) {
+  return apiFetch(`/api/sessions/${encodeURIComponent(sessionId)}/evaluate`, {
+    method: "POST",
+    accessToken,
+    signal,
+    timeoutMs: 60000,
+  });
+}
+
+export function getSessionScorecard(accessToken, sessionId, { signal } = {}) {
+  return apiFetch(`/api/sessions/${encodeURIComponent(sessionId)}/scorecard`, {
+    accessToken,
+    signal,
+  });
+}
+
+export function getLearningHub(accessToken, trackId, { signal } = {}) {
+  return apiFetch(`/api/learn/${encodeURIComponent(trackId)}`, {
+    accessToken,
+    signal,
+  });
+}
+
+export function markLearningResourceStudied(accessToken, trackId, resourceId, studied, { signal } = {}) {
+  return apiFetch(`/api/learn/${encodeURIComponent(trackId)}/studied`, {
+    method: "POST",
+    accessToken,
+    body: { resource_id: resourceId, studied },
     signal,
   });
 }

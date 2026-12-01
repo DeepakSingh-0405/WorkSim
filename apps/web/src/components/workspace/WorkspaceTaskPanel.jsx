@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 
 function formatClock(totalSeconds) {
@@ -13,8 +14,10 @@ export function WorkspaceTaskPanel({
   session,
   onRefreshSession,
   onSubmitWork,
+  onEvaluateWork,
   isRefreshing,
   isSubmitting,
+  isEvaluating,
   hasUnsavedDraft,
 }) {
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -134,18 +137,34 @@ export function WorkspaceTaskPanel({
             Note: Unsaved editor changes will be included when you submit.
           </p>
         )}
-        <button
-          type="button"
-          onClick={onSubmitWork}
-          disabled={session.status !== "ACTIVE" || isSubmitting}
-          className="min-h-11 w-full rounded-md bg-[var(--track-accent)] px-4 py-2 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50"
-        >
-          {session.status === "ACTIVE"
-            ? isSubmitting
-              ? "Submitting..."
-              : "Submit Work"
-            : `Submitted (${session.status})`}
-        </button>
+        {session.status === "ACTIVE" && (
+          <button
+            type="button"
+            onClick={onSubmitWork}
+            disabled={isSubmitting}
+            className="min-h-11 w-full rounded-md bg-[var(--track-accent)] px-4 py-2 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50"
+          >
+            {isSubmitting ? "Submitting..." : "Submit Work"}
+          </button>
+        )}
+        {session.status === "SUBMITTED" && (
+          <button
+            type="button"
+            onClick={onEvaluateWork}
+            disabled={isEvaluating || !onEvaluateWork}
+            className="min-h-11 w-full rounded-md bg-[var(--track-accent)] px-4 py-2 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50"
+          >
+            {isEvaluating ? "Running isolated verification..." : "Run Verification & Scorecard"}
+          </button>
+        )}
+        {session.status === "EVALUATED" && (
+          <Link
+            href={`/workspace/${session.id}/scorecard`}
+            className="inline-flex min-h-11 w-full items-center justify-center rounded-md bg-[var(--track-accent)] px-4 py-2 text-xs font-medium text-white hover:opacity-90"
+          >
+            View Scorecard
+          </Link>
+        )}
         {session.submitted_at && (
           <p className="text-xs text-[var(--text-muted)]">
             Submitted at: {new Date(session.submitted_at).toLocaleString()}

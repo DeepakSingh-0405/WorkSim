@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Awaitable, Callable
 from uuid import uuid4
 
 from fastapi import HTTPException, status
@@ -9,19 +9,33 @@ from app.schemas.session import (
     ALLOWED_TRANSITIONS,
     RecordEventRequest,
     SaveDraftRequest,
+    ScorecardResponse,
     SessionDetailResponse,
     SessionStatus,
     SessionSummaryResponse,
     SubmitSessionRequest,
 )
+from app.services.ai_assistant import AssistantReply, generate_assistant_reply
 from app.services.auth import AuthenticatedUser
+from app.services.learning import SKILL_GAP_THRESHOLD
 from app.services.profiles import get_or_create_profile
+from app.services.sandbox_runner import SandboxExecutor, verify_submission
 from app.services.scenarios import get_scenario_by_id
+from app.services.scoring import (
+    compute_swe_dimension_scores,
+    compute_weighted_overall_score,
+    generate_evidence_feedback,
+)
 from app.services.terminal_sim import simulate_terminal_command
 
 MAX_EVENTS = 200
 MAX_TERMINAL_HISTORY = 50
 MAX_MESSAGES = 100
+
+AssistantGenerator = Callable[
+    [ScenarioDetail, dict[str, Any], str],
+    Awaitable[AssistantReply],
+]
 
 
 def utc_now_iso() -> str:
@@ -202,7 +216,7 @@ def create_or_resume_session(
                 "id": str(uuid4()),
                 "sender": "Incident Channel",
                 "role": "system",
-                "text": f"Incident opened for '{scenario.title}'. Post updates and findings here.",
+                "text": f"Incident opened for '{scenario.title}'. Post updates or ask the AI Senior Engineer for guidance.",
                 "timestamp": utc_now_iso(),
             }
         ],
@@ -375,6 +389,65 @@ def record_session_event(
     return _build_session_detail(updated, scenario)
 
 
+async def ask_session_assistant(
+    client: Any,
+    user: AuthenticatedUser,
+    session_id: str,
+    question: str,
+    assistant_fn: AssistantGenerator = generate_assistant_reply,
+) -> SessionDetailResponse:
+    row = _fetch_owned_session_row(client, user, session_id)
+    if row["status"] != "ACTIVE":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot ask AI assistant while session status is {row['status']}.",
+        )
+
+    cleaned_question = question.strip()
+    if not cleaned_question:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Question must not be empty.",
+        )
+
+    scenario = get_scenario_by_id(client, str(row["scenario_id"]))
+    state = dict(row.get("current_state") or {})
+    messages = list(state.get("messages") or [])
+    events = list(state.get("events") or [])
+
+    messages.append(
+        {
+            "id": str(uuid4()),
+            "sender": user.email or "Candidate",
+            "role": "candidate",
+            "text": cleaned_question,
+            "timestamp": utc_now_iso(),
+        }
+    )
+    events.append(_make_event("assistant_asked", {"length": len(cleaned_question)}))
+
+    reply = await assistant_fn(scenario, state, cleaned_question)
+    messages.append(
+        {
+            "id": str(uuid4()),
+            "sender": "Senior Engineer (AI)",
+            "role": "assistant",
+            "text": reply.text,
+            "model": reply.model,
+            "degraded": reply.degraded,
+            "timestamp": utc_now_iso(),
+        }
+    )
+    events.append(
+        _make_event("assistant_replied", {"model": reply.model, "degraded": reply.degraded})
+    )
+
+    state["messages"] = messages[-MAX_MESSAGES:]
+    state["events"] = events[-MAX_EVENTS:]
+    updated = _persist_session_update(client, session_id, user.id, {"current_state": state})
+    return _build_session_detail(updated, scenario)
+
+
 def submit_session(
     client: Any,
     user: AuthenticatedUser,
@@ -408,3 +481,253 @@ def submit_session(
         },
     )
     return _build_session_detail(updated, scenario)
+
+
+def _fetch_existing_scorecard(client: Any, session_id: str) -> dict[str, Any] | None:
+    response = (
+        client.table("scorecards")
+        .select(
+            "id, session_id, user_id, overall_score, dimension_scores, "
+            "qualitative_feedback, remediation_resource_ids, created_at"
+        )
+        .eq("session_id", session_id)
+        .maybe_single()
+        .execute()
+    )
+    data = getattr(response, "data", None)
+    return data if isinstance(data, dict) else None
+
+
+def get_session_scorecard(
+    client: Any,
+    user: AuthenticatedUser,
+    session_id: str,
+) -> ScorecardResponse:
+    row = _fetch_owned_session_row(client, user, session_id)
+    scorecard = _fetch_existing_scorecard(client, session_id)
+    if not scorecard:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Scorecard not found for this simulation session.",
+        )
+    state = row.get("current_state") or {}
+    return ScorecardResponse(
+        id=str(scorecard["id"]),
+        session_id=str(scorecard["session_id"]),
+        user_id=str(scorecard["user_id"]),
+        overall_score=float(scorecard["overall_score"]),
+        dimension_scores={k: float(v) for k, v in (scorecard.get("dimension_scores") or {}).items()},
+        qualitative_feedback=str(scorecard.get("qualitative_feedback", "")),
+        remediation_resource_ids=[str(r) for r in (scorecard.get("remediation_resource_ids") or [])],
+        verification=state.get("verification"),
+        created_at=str(scorecard["created_at"]),
+    )
+
+
+def _select_remediation_resources(
+    client: Any,
+    track: str,
+    dimension_scores: dict[str, float],
+) -> list[str]:
+    low_dims = {dim for dim, score in dimension_scores.items() if score < SKILL_GAP_THRESHOLD}
+    if not low_dims:
+        lowest = min(dimension_scores, key=lambda d: dimension_scores[d])
+        low_dims = {lowest}
+
+    res = (
+        client.table("learning_resources")
+        .select("id, dimension")
+        .eq("track", track)
+        .execute()
+    )
+    rows = getattr(res, "data", None) or []
+    return [str(r["id"]) for r in rows if r.get("dimension") in low_dims]
+
+
+def _update_user_skill_graph(
+    client: Any,
+    user_id: str,
+    track: str,
+    dimension_scores: dict[str, float],
+) -> None:
+    existing = (
+        client.table("user_skill_graph")
+        .select("skill_scores, studied_resource_ids")
+        .eq("user_id", user_id)
+        .eq("track", track)
+        .maybe_single()
+        .execute()
+    )
+    row = getattr(existing, "data", None)
+    studied_ids = (
+        list(row.get("studied_resource_ids") or [])
+        if isinstance(row, dict)
+        else []
+    )
+    merged_scores = (
+        dict(row.get("skill_scores") or {})
+        if isinstance(row, dict)
+        else {}
+    )
+    merged_scores.update(dimension_scores)
+
+    client.table("user_skill_graph").upsert(
+        {
+            "user_id": user_id,
+            "track": track,
+            "skill_scores": merged_scores,
+            "studied_resource_ids": studied_ids,
+        },
+        on_conflict="user_id,track",
+    ).execute()
+
+
+async def evaluate_session(
+    client: Any,
+    user: AuthenticatedUser,
+    session_id: str,
+    executor: SandboxExecutor | None = None,
+) -> ScorecardResponse:
+    row = _fetch_owned_session_row(client, user, session_id)
+    if row["status"] == "EVALUATED":
+        existing = _fetch_existing_scorecard(client, session_id)
+        if existing:
+            state = row.get("current_state") or {}
+            return ScorecardResponse(
+                id=str(existing["id"]),
+                session_id=str(existing["session_id"]),
+                user_id=str(existing["user_id"]),
+                overall_score=float(existing["overall_score"]),
+                dimension_scores={
+                    k: float(v) for k, v in (existing.get("dimension_scores") or {}).items()
+                },
+                qualitative_feedback=str(existing.get("qualitative_feedback", "")),
+                remediation_resource_ids=[
+                    str(r) for r in (existing.get("remediation_resource_ids") or [])
+                ],
+                verification=state.get("verification"),
+                created_at=str(existing["created_at"]),
+            )
+
+    validate_transition(str(row["status"]), "EVALUATED")
+
+    scenario = get_scenario_by_id(client, str(row["scenario_id"]))
+    state = dict(row.get("current_state") or {})
+    submitted_files = state.get("submitted_files")
+    if not isinstance(submitted_files, dict):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="No submitted files found for evaluation.",
+        )
+
+    verification = await verify_submission(scenario, submitted_files, executor=executor)
+    if verification.status == "INFRA_ERROR":
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=verification.stderr or "Authoritative execution sandbox is unavailable.",
+        )
+
+    submitted_at = row.get("submitted_at") or utc_now_iso()
+    elapsed_seconds, _, _, _ = _compute_runtime_metrics(
+        row["started_at"],
+        scenario,
+        now=_parse_utc(submitted_at),
+    )
+    events = list(state.get("events") or [])
+    messages = list(state.get("messages") or [])
+
+    dimension_scores = compute_swe_dimension_scores(
+        scenario=scenario,
+        submitted_files=submitted_files,
+        verification=verification,
+        events=events,
+        messages=messages,
+        elapsed_seconds=elapsed_seconds,
+    )
+    overall_score = compute_weighted_overall_score(
+        dimension_scores,
+        scenario.rubric_weights,
+    )
+    feedback = await generate_evidence_feedback(
+        scenario=scenario,
+        dimension_scores=dimension_scores,
+        overall_score=overall_score,
+        verification=verification,
+        events=events,
+        messages=messages,
+        elapsed_seconds=elapsed_seconds,
+    )
+    remediation_ids = _select_remediation_resources(
+        client,
+        scenario.track,
+        dimension_scores,
+    )
+
+    verification_dict = verification.model_dump()
+    state["verification"] = verification_dict
+    events.append(
+        _make_event(
+            "verification_completed",
+            {
+                "status": verification.status,
+                "passed_count": verification.passed_count,
+                "total_count": verification.total_count,
+            },
+        )
+    )
+    events.append(_make_event("session_evaluated", {"overall_score": overall_score}))
+    state["events"] = events[-MAX_EVENTS:]
+
+    inserted = (
+        client.table("scorecards")
+        .insert(
+            {
+                "session_id": session_id,
+                "user_id": user.id,
+                "overall_score": overall_score,
+                "dimension_scores": dimension_scores,
+                "qualitative_feedback": feedback,
+                "remediation_resource_ids": remediation_ids,
+            }
+        )
+        .execute()
+    )
+    inserted_data = getattr(inserted, "data", None)
+    scorecard_row = (
+        inserted_data[0]
+        if isinstance(inserted_data, list) and inserted_data
+        else inserted_data
+    )
+    if not isinstance(scorecard_row, dict):
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to persist evaluation scorecard.",
+        )
+
+    _update_user_skill_graph(client, user.id, scenario.track, dimension_scores)
+    _persist_session_update(
+        client,
+        session_id,
+        user.id,
+        {
+            "status": "EVALUATED",
+            "evaluated_at": utc_now_iso(),
+            "current_state": state,
+        },
+    )
+
+    return ScorecardResponse(
+        id=str(scorecard_row["id"]),
+        session_id=str(scorecard_row["session_id"]),
+        user_id=str(scorecard_row["user_id"]),
+        overall_score=float(scorecard_row["overall_score"]),
+        dimension_scores={
+            k: float(v) for k, v in (scorecard_row.get("dimension_scores") or {}).items()
+        },
+        qualitative_feedback=str(scorecard_row.get("qualitative_feedback", "")),
+        remediation_resource_ids=[
+            str(r) for r in (scorecard_row.get("remediation_resource_ids") or [])
+        ],
+        verification=verification_dict,
+        created_at=str(scorecard_row.get("created_at", utc_now_iso())),
+    )

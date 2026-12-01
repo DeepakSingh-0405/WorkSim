@@ -4,17 +4,22 @@ from fastapi import APIRouter, Depends
 
 from app.db.supabase import get_supabase_client
 from app.schemas.session import (
+    AssistantMessageRequest,
     CreateSessionRequest,
     RecordEventRequest,
     SaveDraftRequest,
+    ScorecardResponse,
     SessionDetailResponse,
     SessionSummaryResponse,
     SubmitSessionRequest,
 )
 from app.services.auth import AuthenticatedUser, get_current_user
 from app.services.sessions import (
+    ask_session_assistant,
     create_or_resume_session,
+    evaluate_session,
     get_session_detail,
+    get_session_scorecard,
     list_user_sessions,
     record_session_event,
     save_session_draft,
@@ -70,6 +75,16 @@ async def add_session_event(
     return record_session_event(client, user, session_id, payload)
 
 
+@router.post("/{session_id}/assistant", response_model=SessionDetailResponse)
+async def ask_assistant(
+    session_id: str,
+    payload: AssistantMessageRequest,
+    user: AuthenticatedUser = Depends(get_current_user),
+    client: Any = Depends(get_supabase_client),
+) -> SessionDetailResponse:
+    return await ask_session_assistant(client, user, session_id, payload.message)
+
+
 @router.post("/{session_id}/submit", response_model=SessionDetailResponse)
 async def submit_work(
     session_id: str,
@@ -78,3 +93,21 @@ async def submit_work(
     client: Any = Depends(get_supabase_client),
 ) -> SessionDetailResponse:
     return submit_session(client, user, session_id, payload)
+
+
+@router.post("/{session_id}/evaluate", response_model=ScorecardResponse)
+async def evaluate_work(
+    session_id: str,
+    user: AuthenticatedUser = Depends(get_current_user),
+    client: Any = Depends(get_supabase_client),
+) -> ScorecardResponse:
+    return await evaluate_session(client, user, session_id)
+
+
+@router.get("/{session_id}/scorecard", response_model=ScorecardResponse)
+async def read_scorecard(
+    session_id: str,
+    user: AuthenticatedUser = Depends(get_current_user),
+    client: Any = Depends(get_supabase_client),
+) -> ScorecardResponse:
+    return get_session_scorecard(client, user, session_id)

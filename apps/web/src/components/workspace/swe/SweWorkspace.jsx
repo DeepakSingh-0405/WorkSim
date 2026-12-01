@@ -1,7 +1,10 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import {
+  askSessionAssistant,
+  evaluateSessionWork,
   getSessionDetail,
   recordSessionEvent,
   saveSessionDraft,
@@ -14,6 +17,7 @@ import { SweEvidenceTabs } from "./SweEvidenceTabs";
 import { SweSlackPanel } from "./SweSlackPanel";
 
 export function SweWorkspace({ accessToken, initialSession }) {
+  const router = useRouter();
   const [session, setSession] = useState(initialSession);
   const [draftFiles, setDraftFiles] = useState(() => initialSession.current_state?.files || {});
   const [activeFile, setActiveFile] = useState(() => {
@@ -23,9 +27,11 @@ export function SweWorkspace({ accessToken, initialSession }) {
   const [isDirty, setIsDirty] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isEvaluating, setIsEvaluating] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isRunningCommand, setIsRunningCommand] = useState(false);
   const [isSendingMessage, setIsSendingMessage] = useState(false);
+  const [isAskingAssistant, setIsAskingAssistant] = useState(false);
   const [statusBanner, setStatusBanner] = useState("");
   const [errorBanner, setErrorBanner] = useState("");
 
@@ -134,6 +140,26 @@ export function SweWorkspace({ accessToken, initialSession }) {
     }
   }
 
+  async function handleAskAssistant(text) {
+    if (isAskingAssistant || isReadOnly) return;
+    setIsAskingAssistant(true);
+    setErrorBanner("");
+    setStatusBanner("");
+    try {
+      if (isDirty) {
+        await saveSessionDraft(accessToken, session.id, { files: draftFiles, activeFile });
+        setIsDirty(false);
+      }
+      const updated = await askSessionAssistant(accessToken, session.id, text);
+      setSession(updated);
+      setStatusBanner("AI colleague replied in #incident-checkout (advisory only).");
+    } catch (err) {
+      setErrorBanner(err?.message || "Failed to reach AI colleague.");
+    } finally {
+      setIsAskingAssistant(false);
+    }
+  }
+
   async function handleSubmitWork() {
     if (isSubmitting || isReadOnly) return;
     setIsSubmitting(true);
@@ -144,12 +170,29 @@ export function SweWorkspace({ accessToken, initialSession }) {
       setSession(submitted);
       setIsDirty(false);
       setStatusBanner(
-        "Work submitted. Verification and scorecard evaluation will run in Part C.",
+        "Work submitted. Click 'Run Verification & Scorecard' to execute authoritative sandbox tests.",
       );
     } catch (err) {
       setErrorBanner(err?.message || "Failed to submit simulation work.");
     } finally {
       setIsSubmitting(false);
+    }
+  }
+
+  async function handleEvaluateWork() {
+    if (isEvaluating || session.status !== "SUBMITTED") return;
+    setIsEvaluating(true);
+    setErrorBanner("");
+    setStatusBanner("Executing authoritative verification in an isolated sandbox...");
+    try {
+      await evaluateSessionWork(accessToken, session.id);
+      router.push(`/workspace/${session.id}/scorecard`);
+      router.refresh();
+    } catch (err) {
+      setStatusBanner("");
+      setErrorBanner(err?.message || "Sandbox verification could not complete.");
+    } finally {
+      setIsEvaluating(false);
     }
   }
 
@@ -162,8 +205,10 @@ export function SweWorkspace({ accessToken, initialSession }) {
           session={session}
           onRefreshSession={handleRefreshSession}
           onSubmitWork={handleSubmitWork}
+          onEvaluateWork={handleEvaluateWork}
           isRefreshing={isRefreshing}
           isSubmitting={isSubmitting}
+          isEvaluating={isEvaluating}
           hasUnsavedDraft={isDirty}
         />
       }
@@ -196,7 +241,9 @@ export function SweWorkspace({ accessToken, initialSession }) {
         <SweSlackPanel
           messages={messages}
           onSendMessage={handleSendMessage}
+          onAskAssistant={handleAskAssistant}
           isSending={isSendingMessage}
+          isAskingAssistant={isAskingAssistant}
           isReadOnly={isReadOnly}
         />
       }
