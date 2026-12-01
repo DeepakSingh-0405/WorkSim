@@ -33,3 +33,6 @@ Thumbs.db
 # Markdown files (exclude all except README.md)
 *.md
 !README.md
+
+# Playwright MCP local traces
+.playwright-mcp/
