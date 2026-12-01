@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.health import router as health_router
+from app.api.learning import router as learning_router
 from app.api.profiles import router as profiles_router
 from app.api.scenarios import router as scenarios_router
 from app.api.sessions import router as sessions_router
@@ -24,6 +25,7 @@ def create_app() -> FastAPI:
     app.include_router(profiles_router)
     app.include_router(scenarios_router)
     app.include_router(sessions_router)
+    app.include_router(learning_router)
 
     @app.get("/")
     async def root() -> dict[str, str]:

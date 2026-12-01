@@ -51,6 +51,15 @@ export function AppShell({ userEmail, activeTrack, requestedSurfaceMode, childre
                     Dashboard
                   </Link>
                 </li>
+                <li>
+                  <Link
+                    href={`/learn/${activeTrack || "swe"}`}
+                    aria-current={pathname.startsWith("/learn") ? "page" : undefined}
+                    className="inline-flex min-h-9 items-center border-b-2 border-transparent px-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] aria-[current=page]:border-[var(--track-accent)] aria-[current=page]:font-medium aria-[current=page]:text-[var(--text-primary)]"
+                  >
+                    Learning Hub
+                  </Link>
+                </li>
               </ul>
             </nav>
           </div>
