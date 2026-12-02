@@ -336,17 +336,24 @@ export function TrackDashboard({ userEmail, accessToken, initialProfile, initial
             </p>
           ) : (
             <ul className="mt-4 divide-y divide-[var(--surface-border)]">
-              {sessionHistory.map((item) => (
+              {sessionHistory.map((item) => {
+                const matchedScenario = scenarios.find((s) => s.id === item.scenario_id);
+                return (
                 <li
                   key={item.id}
                   className="flex flex-wrap items-center justify-between gap-3 py-3 text-xs"
                 >
                   <div className="space-y-0.5">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="rounded bg-[var(--surface-subtle)] px-2 py-0.5 font-medium text-[var(--text-primary)]">
                         {item.status}
                       </span>
-                      <span className="font-mono text-[var(--text-muted)]">{item.id}</span>
+                      <span className="font-medium text-[var(--text-primary)]">
+                        {matchedScenario ? matchedScenario.title : item.id}
+                      </span>
+                      {matchedScenario && (
+                        <span className="font-mono text-[11px] text-[var(--text-muted)]">{item.id}</span>
+                      )}
                     </div>
                     <p className="text-[var(--text-muted)]">
                       Started: {item.started_at ? new Date(item.started_at).toLocaleString() : "—"}
@@ -377,7 +384,8 @@ export function TrackDashboard({ userEmail, accessToken, initialProfile, initial
                     </Link>
                   </div>
                 </li>
-              ))}
+                );
+              })}
             </ul>
           )}
         </section>
