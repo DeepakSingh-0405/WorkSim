@@ -1,4 +1,5 @@
 import json
+from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any, Awaitable, Callable
 
@@ -11,7 +12,29 @@ from app.schemas.session import VerificationCheck, VerificationResult
 
 MAX_OUTPUT_CHARS = 4000
 
-# Deterministic authoritative test harness run inside the isolated sandbox (stdlib unittest only, no network).
+_UNITTEST_JSON_FOOTER = """
+
+if __name__ == "__main__":
+    suite = unittest.defaultTestLoader.loadTestsFromTestCase(VerificationTests)
+    checks = []
+    for test in suite:
+        result = unittest.TestResult()
+        test.run(result)
+        passed = result.wasSuccessful()
+        detail = ""
+        if result.failures:
+            detail = result.failures[0][1].strip().splitlines()[-1]
+        elif result.errors:
+            detail = result.errors[0][1].strip().splitlines()[-1]
+        checks.append({
+            "name": test._testMethodName,
+            "passed": passed,
+            "detail": detail,
+        })
+    print("__WORKSIM_JSON__" + json.dumps({"checks": checks}))
+"""
+
+# Deterministic authoritative test harnesses run inside isolated sandboxes (stdlib unittest only, no network).
 SWE_CHECKOUT_VERIFICATION_SCRIPT = """import json
 import unittest
 
@@ -26,7 +49,7 @@ class FakeGateway:
         self.calls.append((order_id, amount_cents, key))
 
 
-class CheckoutVerificationTests(unittest.TestCase):
+class VerificationTests(unittest.TestCase):
     def test_single_charge_succeeds(self):
         gw = FakeGateway()
         worker = PaymentWorker(gw)
@@ -60,27 +83,105 @@ class CheckoutVerificationTests(unittest.TestCase):
         second = worker.process_checkout("ord-4", 9999, "key-replay")
         self.assertEqual(len(gw.calls), 1)
         self.assertEqual(second.amount_cents, first.amount_cents)
+""" + _UNITTEST_JSON_FOOTER
+
+SWE_RATE_LIMITER_VERIFICATION_SCRIPT = """import json
+import unittest
+
+from src.rate_limiter import SlidingWindowLimiter
 
 
-if __name__ == "__main__":
-    suite = unittest.defaultTestLoader.loadTestsFromTestCase(CheckoutVerificationTests)
-    checks = []
-    for test in suite:
-        result = unittest.TestResult()
-        test.run(result)
-        passed = result.wasSuccessful()
-        detail = ""
-        if result.failures:
-            detail = result.failures[0][1].strip().splitlines()[-1]
-        elif result.errors:
-            detail = result.errors[0][1].strip().splitlines()[-1]
-        checks.append({
-            "name": test._testMethodName,
-            "passed": passed,
-            "detail": detail,
-        })
-    print("__WORKSIM_JSON__" + json.dumps({"checks": checks}))
-"""
+class VerificationTests(unittest.TestCase):
+    def test_allows_requests_within_limit(self):
+        limiter = SlidingWindowLimiter(max_requests=3, window_seconds=10.0)
+        self.assertTrue(limiter.allow("client-a", 1.0))
+        self.assertTrue(limiter.allow("client-a", 2.0))
+        self.assertTrue(limiter.allow("client-a", 3.0))
+
+    def test_blocks_request_over_limit(self):
+        limiter = SlidingWindowLimiter(max_requests=3, window_seconds=10.0)
+        for ts in (1.0, 2.0, 3.0):
+            self.assertTrue(limiter.allow("client-a", ts))
+        self.assertFalse(limiter.allow("client-a", 4.0))
+
+    def test_evicts_expired_timestamps_at_window_boundary(self):
+        limiter = SlidingWindowLimiter(max_requests=3, window_seconds=10.0)
+        for ts in (0.0, 2.0, 4.0):
+            self.assertTrue(limiter.allow("client-a", ts))
+        self.assertFalse(limiter.allow("client-a", 5.0))
+        self.assertTrue(limiter.allow("client-a", 10.0))
+
+    def test_isolates_limits_per_client_key(self):
+        limiter = SlidingWindowLimiter(max_requests=2, window_seconds=10.0)
+        self.assertTrue(limiter.allow("client-a", 1.0))
+        self.assertTrue(limiter.allow("client-a", 2.0))
+        self.assertFalse(limiter.allow("client-a", 3.0))
+        self.assertTrue(limiter.allow("client-b", 3.0))
+""" + _UNITTEST_JSON_FOOTER
+
+SWE_INVENTORY_VERIFICATION_SCRIPT = """import json
+import threading
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+
+from src.inventory_service import InventoryService
+
+
+class VerificationTests(unittest.TestCase):
+    def test_reserves_available_stock(self):
+        svc = InventoryService({"sku-1": 5})
+        self.assertTrue(svc.reserve("sku-1", 3))
+        self.assertEqual(svc.available("sku-1"), 2)
+
+    def test_rejects_reservation_when_insufficient_stock(self):
+        svc = InventoryService({"sku-1": 5})
+        self.assertFalse(svc.reserve("sku-1", 6))
+        self.assertEqual(svc.available("sku-1"), 5)
+        self.assertFalse(svc.reserve("sku-1", 0))
+
+    def test_concurrent_reservations_never_oversell(self):
+        svc = InventoryService({"sku-hot": 1})
+        workers = 8
+        barrier = threading.Barrier(workers)
+
+        def attempt(_idx):
+            barrier.wait(timeout=5)
+            return svc.reserve("sku-hot", 1)
+
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            outcomes = list(pool.map(attempt, range(workers)))
+
+        self.assertEqual(sum(1 for ok in outcomes if ok), 1)
+        self.assertEqual(svc.available("sku-hot"), 0)
+
+    def test_release_restores_stock_safely(self):
+        svc = InventoryService({"sku-1": 5})
+        self.assertTrue(svc.reserve("sku-1", 2))
+        svc.release("sku-1", 2)
+        self.assertEqual(svc.available("sku-1"), 5)
+""" + _UNITTEST_JSON_FOOTER
+
+
+@dataclass(frozen=True)
+class SweScenarioVerifier:
+    required_file: str
+    verification_script: str
+
+
+SWE_SCENARIO_VERIFIERS: dict[str, SweScenarioVerifier] = {
+    "11111111-1111-4111-8111-111111111101": SweScenarioVerifier(
+        required_file="src/payment_worker.py",
+        verification_script=SWE_CHECKOUT_VERIFICATION_SCRIPT,
+    ),
+    "11111111-1111-4111-8111-111111111102": SweScenarioVerifier(
+        required_file="src/rate_limiter.py",
+        verification_script=SWE_RATE_LIMITER_VERIFICATION_SCRIPT,
+    ),
+    "11111111-1111-4111-8111-111111111103": SweScenarioVerifier(
+        required_file="src/inventory_service.py",
+        verification_script=SWE_INVENTORY_VERIFICATION_SCRIPT,
+    ),
+}
 
 
 def parse_verification_output(stdout: str, stderr: str, exit_code: int) -> VerificationResult:
@@ -130,7 +231,10 @@ def parse_verification_output(stdout: str, stderr: str, exit_code: int) -> Verif
     )
 
 
-async def run_in_vercel_sandbox(files: dict[str, str]) -> VerificationResult:
+async def run_in_vercel_sandbox(
+    files: dict[str, str],
+    verification_script: str = SWE_CHECKOUT_VERIFICATION_SCRIPT,
+) -> VerificationResult:
     settings = get_settings()
     if not settings.sandbox_configured:
         return VerificationResult(
@@ -169,7 +273,7 @@ async def run_in_vercel_sandbox(files: dict[str, str]) -> VerificationResult:
                     await box.fs.write_text(safe_path, content)
                 await box.fs.write_text(
                     "_worksim_verify.py",
-                    SWE_CHECKOUT_VERIFICATION_SCRIPT,
+                    verification_script,
                 )
 
                 cmd_result = await box.run_command(
@@ -221,12 +325,25 @@ async def verify_submission(
             passed=False,
             stderr=f"No authoritative verification suite defined for track '{scenario.track}'.",
         )
-    if not submitted_files or "src/payment_worker.py" not in submitted_files:
+
+    verifier = SWE_SCENARIO_VERIFIERS.get(scenario.id)
+    if verifier is None:
         return VerificationResult(
             status="FAILED",
             passed=False,
-            stderr="Missing required submission file 'src/payment_worker.py'.",
+            stderr=f"No authoritative verification suite registered for SWE scenario '{scenario.id}'.",
         )
 
-    runner = executor or run_in_vercel_sandbox
-    return await runner(submitted_files)
+    if not submitted_files or verifier.required_file not in submitted_files:
+        return VerificationResult(
+            status="FAILED",
+            passed=False,
+            stderr=f"Missing required submission file '{verifier.required_file}'.",
+        )
+
+    if executor is not None:
+        return await executor(submitted_files)
+    return await run_in_vercel_sandbox(
+        submitted_files,
+        verification_script=verifier.verification_script,
+    )

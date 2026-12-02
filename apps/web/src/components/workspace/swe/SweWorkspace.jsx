@@ -43,6 +43,7 @@ export function SweWorkspace({ accessToken, initialSession }) {
     ? session.current_state.terminal_history
     : [];
   const events = Array.isArray(session.current_state?.events) ? session.current_state.events : [];
+  const channelName = session.scenario?.initial_codebase?.task?.channel || "#incident-checkout";
 
   function handleChangeFileContent(path, content) {
     setDraftFiles((prev) => ({ ...prev, [path]: content }));
@@ -239,6 +240,7 @@ export function SweWorkspace({ accessToken, initialSession }) {
       }
       communicationPanel={
         <SweSlackPanel
+          channelName={channelName}
           messages={messages}
           onSendMessage={handleSendMessage}
           onAskAssistant={handleAskAssistant}

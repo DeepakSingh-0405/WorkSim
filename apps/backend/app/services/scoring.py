@@ -1,8 +1,58 @@
+from dataclasses import dataclass
 from typing import Any
 
 from app.config import get_settings
 from app.schemas.scenario import ScenarioDetail
 from app.schemas.session import VerificationResult
+
+
+@dataclass(frozen=True)
+class SweScoringProfile:
+    test_file_path: str
+    design_check_weights: tuple[tuple[str, float], ...]
+    design_keywords: tuple[str, ...]
+    comm_keywords: tuple[str, ...]
+
+
+DEFAULT_SWE_SCORING_PROFILE = SweScoringProfile(
+    test_file_path="",
+    design_check_weights=(),
+    design_keywords=("root cause", "design", "edge case", "fix"),
+    comm_keywords=("root cause", "fix", "mitigat", "impact"),
+)
+
+SWE_SCORING_PROFILES: dict[str, SweScoringProfile] = {
+    "11111111-1111-4111-8111-111111111101": SweScoringProfile(
+        test_file_path="tests/test_payment_worker.py",
+        design_check_weights=(
+            ("test_retry_same_idempotency_key_charges_once", 35.0),
+            ("test_returns_original_result_on_duplicate", 35.0),
+            ("test_different_idempotency_keys_charge_separately", 20.0),
+        ),
+        design_keywords=("idempoten", "retry", "cache", "duplicate"),
+        comm_keywords=("root cause", "idempoten", "duplicate", "charge", "fix", "mitigat"),
+    ),
+    "11111111-1111-4111-8111-111111111102": SweScoringProfile(
+        test_file_path="tests/test_rate_limiter.py",
+        design_check_weights=(
+            ("test_blocks_request_over_limit", 30.0),
+            ("test_evicts_expired_timestamps_at_window_boundary", 35.0),
+            ("test_isolates_limits_per_client_key", 25.0),
+        ),
+        design_keywords=("sliding", "window", "evict", "expire", "boundary", "limit", "quota"),
+        comm_keywords=("root cause", "rate limit", "window", "boundary", "evict", "fix", "mitigat"),
+    ),
+    "11111111-1111-4111-8111-111111111103": SweScoringProfile(
+        test_file_path="tests/test_inventory_service.py",
+        design_check_weights=(
+            ("test_concurrent_reservations_never_oversell", 45.0),
+            ("test_rejects_reservation_when_insufficient_stock", 25.0),
+            ("test_release_restores_stock_safely", 20.0),
+        ),
+        design_keywords=("lock", "atomic", "race", "concurren", "thread", "mutex", "oversell"),
+        comm_keywords=("root cause", "race", "lock", "concurren", "oversell", "stock", "fix", "mitigat"),
+    ),
+}
 
 
 def _has_code_change(submitted_files: dict[str, str], scenario: ScenarioDetail) -> bool:
@@ -41,6 +91,7 @@ def compute_swe_dimension_scores(
     messages: list[dict[str, Any]],
     elapsed_seconds: int,
 ) -> dict[str, float]:
+    profile = SWE_SCORING_PROFILES.get(scenario.id, DEFAULT_SWE_SCORING_PROFILE)
     check_map = {check.name: check.passed for check in verification.checks}
     pass_rate = (
         verification.passed_count / verification.total_count
@@ -66,23 +117,28 @@ def compute_swe_dimension_scores(
 
     # 2. Code Quality & Testing (25%)
     code_quality = round(70.0 * pass_rate, 2)
-    if "tests/test_payment_worker.py" in submitted_files and submitted_files["tests/test_payment_worker.py"].strip():
+    has_test_file = bool(
+        (profile.test_file_path and str(submitted_files.get(profile.test_file_path, "")).strip())
+        or any(path.startswith("tests/") and str(content).strip() for path, content in submitted_files.items())
+    )
+    if has_test_file:
         code_quality += 15.0
     if verification.status != "INFRA_ERROR" and "SyntaxError" not in verification.stderr:
         code_quality += 15.0 if verification.passed else 0.0
 
     # 3. System Design Thinking (20%)
-    system_design = 0.0
-    if check_map.get("test_retry_same_idempotency_key_charges_once"):
-        system_design += 35.0
-    if check_map.get("test_returns_original_result_on_duplicate"):
-        system_design += 35.0
-    if check_map.get("test_different_idempotency_keys_charge_separately"):
-        system_design += 20.0
+    if profile.design_check_weights:
+        system_design = sum(
+            weight
+            for check_name, weight in profile.design_check_weights
+            if check_map.get(check_name)
+        )
+    else:
+        system_design = round(90.0 * pass_rate, 2)
     candidate_text = " ".join(
         str(m.get("text", "")).lower() for m in messages if m.get("role") == "candidate"
     )
-    if any(kw in candidate_text for kw in ("idempoten", "retry", "cache", "duplicate")):
+    if any(kw in candidate_text for kw in profile.design_keywords):
         system_design += 10.0
 
     # 4. Stakeholder Communication (20%)
@@ -97,7 +153,7 @@ def compute_swe_dimension_scores(
         combined = " ".join(candidate_msgs).lower()
         if len(combined) >= 40:
             stakeholder_comm += 25.0
-        if any(kw in combined for kw in ("root cause", "idempoten", "duplicate", "charge", "fix", "mitigat")):
+        if any(kw in combined for kw in profile.comm_keywords):
             stakeholder_comm += 25.0
         if len(candidate_msgs) >= 2:
             stakeholder_comm += 10.0

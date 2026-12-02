@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 export function SweSlackPanel({
+  channelName = "#incident-checkout",
   messages,
   onSendMessage,
   onAskAssistant,
@@ -41,7 +42,7 @@ export function SweSlackPanel({
   return (
     <div className="flex flex-col rounded-lg border border-[var(--surface-border)] bg-[var(--surface-card)]">
       <div className="border-b border-[var(--surface-border)] px-4 py-3">
-        <h2 className="text-sm font-semibold text-[var(--text-primary)]">#incident-checkout</h2>
+        <h2 className="text-sm font-semibold text-[var(--text-primary)]">{channelName}</h2>
         <p className="text-xs text-[var(--text-muted)]">
           Team channel · Post incident updates or ask your AI colleague for bounded context
         </p>
@@ -83,7 +84,7 @@ export function SweSlackPanel({
 
       <form onSubmit={handleSubmit} className="space-y-2 border-t border-[var(--surface-border)] p-3">
         <label htmlFor="slack-message-input" className="block text-xs font-medium text-[var(--text-muted)]">
-          Message #incident-checkout
+          Message {channelName}
         </label>
         <textarea
           id="slack-message-input"
