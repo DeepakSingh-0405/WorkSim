@@ -314,11 +314,157 @@ async def run_in_vercel_sandbox(
 SandboxExecutor = Callable[[dict[str, str]], Awaitable[VerificationResult]]
 
 
+def _parse_json_artifact(raw: str) -> tuple[dict[str, Any] | None, str]:
+    try:
+        parsed = json.loads(raw)
+        if not isinstance(parsed, dict):
+            return None, "Artifact must be a JSON object."
+        return parsed, ""
+    except Exception as exc:
+        return None, f"Invalid JSON ({exc})"
+
+
+def _verify_ml_submission(submitted_files: dict[str, str]) -> VerificationResult:
+    exp_raw = str(submitted_files.get("experiment_plan.json") or "")
+    prod_raw = str(submitted_files.get("production_readiness.json") or "")
+    exp, exp_err = _parse_json_artifact(exp_raw)
+    prod, prod_err = _parse_json_artifact(prod_raw)
+
+    json_ok = exp is not None and prod is not None
+    checks: list[VerificationCheck] = [
+        VerificationCheck(
+            name="check_valid_artifact_json",
+            passed=json_ok,
+            detail="" if json_ok else "; ".join(part for part in (exp_err, prod_err) if part),
+        )
+    ]
+
+    if not json_ok or exp is None or prod is None:
+        return VerificationResult(
+            status="FAILED",
+            passed=False,
+            passed_count=0,
+            total_count=5,
+            checks=checks,
+            stderr="Malformed or missing ML JSON configuration artifacts.",
+            runner="ml-deterministic",
+        )
+
+    selected_model = str(exp.get("selected_model") or "").strip()
+    calibration = str(exp.get("calibration_method") or "").strip().lower()
+    try:
+        threshold = float(exp.get("decision_threshold"))
+    except (TypeError, ValueError):
+        threshold = -1.0
+    model_ok = (
+        selected_model == "xgb-calibrated-isotonic"
+        and any(tok in calibration for tok in ("isotonic", "sigmoid", "platt"))
+        and 0.25 <= threshold <= 0.65
+    )
+    checks.append(
+        VerificationCheck(
+            name="check_model_selection_and_calibration",
+            passed=model_ok,
+            detail=(
+                ""
+                if model_ok
+                else "Select xgb-calibrated-isotonic with isotonic/sigmoid calibration and threshold in [0.25, 0.65]."
+            ),
+        )
+    )
+
+    val_split = str(exp.get("validation_split") or "").strip().lower()
+    metric = str(exp.get("primary_metric") or "").strip().lower()
+    exp_ok = (
+        any(tok in val_split for tok in ("time", "temporal", "out_of_time"))
+        and "random" not in val_split
+        and any(tok in metric for tok in ("pr_auc", "pr-auc", "precision_recall", "f1", "fbeta", "recall"))
+    )
+    checks.append(
+        VerificationCheck(
+            name="check_experiment_split_and_metric",
+            passed=exp_ok,
+            detail=(
+                ""
+                if exp_ok
+                else "Use a time-based validation split (avoiding random shuffle leakage) and PR-AUC / recall metric."
+            ),
+        )
+    )
+
+    rollout_mode = str(prod.get("rollout_mode") or "").strip().lower()
+    try:
+        canary_pct = float(prod.get("canary_percent"))
+        psi_limit = float(prod.get("rollback_psi_threshold"))
+        p99_ms = float(prod.get("max_p99_latency_ms"))
+    except (TypeError, ValueError):
+        canary_pct, psi_limit, p99_ms = -1.0, -1.0, -1.0
+    shadow_on = prod.get("shadow_logging") is True
+    prod_ok = (
+        rollout_mode in {"canary", "shadow", "shadow_then_canary"}
+        and 0.0 < canary_pct <= 25.0
+        and 0.0 < psi_limit <= 0.30
+        and 0.0 < p99_ms <= 30.0
+        and shadow_on
+    )
+    checks.append(
+        VerificationCheck(
+            name="check_production_rollout_guardrails",
+            passed=prod_ok,
+            detail=(
+                ""
+                if prod_ok
+                else "Require canary/shadow mode (<=25%), rollback_psi_threshold <= 0.30, max_p99_latency_ms <= 30, and shadow_logging=true."
+            ),
+        )
+    )
+
+    hypothesis = str(exp.get("hypothesis") or "").strip()
+    hyp_ok = len(hypothesis) >= 20 and any(
+        kw in hypothesis.lower()
+        for kw in ("drift", "shift", "psi", "calibrat", "sentinel", "device_age", "velocity")
+    )
+    checks.append(
+        VerificationCheck(
+            name="check_hypothesis_evidence",
+            passed=hyp_ok,
+            detail=(
+                ""
+                if hyp_ok
+                else "Provide a specific >=20-char hypothesis linking observed feature drift/calibration to model choice."
+            ),
+        )
+    )
+
+    passed_count = sum(1 for c in checks if c.passed)
+    all_passed = passed_count == len(checks)
+    return VerificationResult(
+        status="PASSED" if all_passed else "FAILED",
+        passed=all_passed,
+        passed_count=passed_count,
+        total_count=len(checks),
+        checks=checks,
+        runner="ml-deterministic",
+    )
+
+
 async def verify_submission(
     scenario: ScenarioDetail,
     submitted_files: dict[str, str],
     executor: SandboxExecutor | None = None,
 ) -> VerificationResult:
+    if scenario.track == "ml":
+        if not submitted_files:
+            return VerificationResult(
+                status="FAILED",
+                passed=False,
+                stderr="Missing ML submission artifacts.",
+                runner="ml-deterministic",
+            )
+        if executor is not None:
+            return await executor(submitted_files)
+        return _verify_ml_submission(submitted_files)
+
     if scenario.track != "swe":
         return VerificationResult(
             status="FAILED",

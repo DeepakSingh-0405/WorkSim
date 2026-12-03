@@ -91,18 +91,42 @@ def build_bounded_context(
         for m in messages[-MAX_RECENT_MESSAGES:]
     )
 
-    system_prompt = (
-        "You are a helpful Senior Software Engineer colleague in the WorkSim incident channel. "
-        "Help the candidate reason through debugging, architecture, and incident communication concisely. "
-        "You are strictly advisory: NEVER claim tests have passed, NEVER invent execution results, "
-        "and NEVER claim authority over final submission grading."
-    )
+    if scenario.track == "ml":
+        system_prompt = (
+            "You are a helpful Staff ML Engineer colleague in the WorkSim incident channel. "
+            "Help the candidate reason through covariate shift, PSI/KS drift, calibration, validation splits, "
+            "and canary guardrails concisely. You are strictly advisory: NEVER claim checks have passed, "
+            "NEVER invent metric results, and NEVER claim authority over final scorecard grading."
+        )
+        drift = scenario.initial_codebase.get("drift_metrics") or {}
+        candidates = scenario.initial_codebase.get("candidate_models") or []
+        drift_summary = ", ".join(
+            f"{f.get('feature')}: PSI={f.get('psi')} ({f.get('status')})"
+            for f in (drift.get("features") or [])[:6]
+        )
+        models_summary = "\n".join(
+            f"- {m.get('id')}: PR-AUC={m.get('pr_auc')}, Brier={m.get('brier_score')}, p99={m.get('p99_latency_ms')}ms"
+            for m in candidates[:5]
+        )
+        extra_context = (
+            f"\nDrift summary: {drift_summary or '(none)'}\n"
+            f"Candidate models:\n{models_summary or '(none)'}\n"
+        )
+    else:
+        system_prompt = (
+            "You are a helpful Senior Software Engineer colleague in the WorkSim incident channel. "
+            "Help the candidate reason through debugging, architecture, and incident communication concisely. "
+            "You are strictly advisory: NEVER claim tests have passed, NEVER invent execution results, "
+            "and NEVER claim authority over final submission grading."
+        )
+        extra_context = ""
 
     user_context = (
         f"Track: {scenario.track}\n"
         f"Scenario: {scenario.title} ({scenario.difficulty})\n"
         f"Objective: {objective}\n"
-        f"Acceptance criteria:\n{criteria_text}\n\n"
+        f"Acceptance criteria:\n{criteria_text}\n"
+        f"{extra_context}\n"
         f"Recent logs:\n{logs_text or '(none)'}\n\n"
         f"Active file ({active_file or 'none'}):\n{file_excerpt or '(empty)'}\n\n"
         f"Recent channel messages:\n{recent_chat or '(none)'}\n\n"

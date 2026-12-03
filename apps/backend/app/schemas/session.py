@@ -28,7 +28,7 @@ class SubmitSessionRequest(BaseModel):
 
 
 class RecordEventRequest(BaseModel):
-    type: Literal["terminal_command", "slack_message", "log_inspected"]
+    type: Literal["terminal_command", "slack_message", "log_inspected", "artifact_inspected"]
     payload: dict[str, Any] = Field(default_factory=dict)
 
 

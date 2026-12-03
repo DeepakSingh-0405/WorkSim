@@ -22,7 +22,7 @@ from app.services.profiles import get_or_create_profile
 from app.services.sandbox_runner import SandboxExecutor, verify_submission
 from app.services.scenarios import get_scenario_by_id
 from app.services.scoring import (
-    compute_swe_dimension_scores,
+    compute_track_dimension_scores,
     compute_weighted_overall_score,
     generate_evidence_feedback,
 )
@@ -384,6 +384,11 @@ def record_session_event(
         log_filter = str(event_req.payload.get("filter") or "")
         events.append(_make_event("log_inspected", {"filter": log_filter[:100]}))
 
+    elif event_req.type == "artifact_inspected":
+        surface = str(event_req.payload.get("surface") or "").strip()[:60]
+        detail = str(event_req.payload.get("detail") or "").strip()[:120]
+        events.append(_make_event("artifact_inspected", {"surface": surface, "detail": detail}))
+
     state["events"] = events[-MAX_EVENTS:]
     updated = _persist_session_update(client, session_id, user.id, {"current_state": state})
     return _build_session_detail(updated, scenario)
@@ -636,7 +641,7 @@ async def evaluate_session(
     events = list(state.get("events") or [])
     messages = list(state.get("messages") or [])
 
-    dimension_scores = compute_swe_dimension_scores(
+    dimension_scores = compute_track_dimension_scores(
         scenario=scenario,
         submitted_files=submitted_files,
         verification=verification,

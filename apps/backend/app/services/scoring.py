@@ -83,6 +83,28 @@ def _deterministic_feedback(
     return " ".join(lines)
 
 
+def _score_channel_communication(
+    messages: list[dict[str, Any]],
+    comm_keywords: tuple[str, ...],
+) -> float:
+    candidate_msgs = [
+        str(m.get("text", "")).strip()
+        for m in messages
+        if m.get("role") == "candidate" and str(m.get("text", "")).strip()
+    ]
+    score = 0.0
+    if candidate_msgs:
+        score += 40.0
+        combined = " ".join(candidate_msgs).lower()
+        if len(combined) >= 40:
+            score += 25.0
+        if any(kw in combined for kw in comm_keywords):
+            score += 25.0
+        if len(candidate_msgs) >= 2:
+            score += 10.0
+    return score
+
+
 def compute_swe_dimension_scores(
     scenario: ScenarioDetail,
     submitted_files: dict[str, str],
@@ -142,21 +164,7 @@ def compute_swe_dimension_scores(
         system_design += 10.0
 
     # 4. Stakeholder Communication (20%)
-    candidate_msgs = [
-        str(m.get("text", "")).strip()
-        for m in messages
-        if m.get("role") == "candidate" and str(m.get("text", "")).strip()
-    ]
-    stakeholder_comm = 0.0
-    if candidate_msgs:
-        stakeholder_comm += 40.0
-        combined = " ".join(candidate_msgs).lower()
-        if len(combined) >= 40:
-            stakeholder_comm += 25.0
-        if any(kw in combined for kw in profile.comm_keywords):
-            stakeholder_comm += 25.0
-        if len(candidate_msgs) >= 2:
-            stakeholder_comm += 10.0
+    stakeholder_comm = _score_channel_communication(messages, profile.comm_keywords)
 
     # 5. Incident Prioritization (10%)
     sla_seconds = max(1, int(scenario.sla_seconds))
@@ -176,6 +184,101 @@ def compute_swe_dimension_scores(
         "Stakeholder Communication": min(100.0, round(stakeholder_comm, 2)),
         "Incident Prioritization": min(100.0, round(prioritization, 2)),
     }
+
+
+def compute_ml_dimension_scores(
+    scenario: ScenarioDetail,
+    submitted_files: dict[str, str],
+    verification: VerificationResult,
+    events: list[dict[str, Any]],
+    messages: list[dict[str, Any]],
+    elapsed_seconds: int,
+) -> dict[str, float]:
+    check_map = {check.name: check.passed for check in verification.checks}
+    event_types = {str(e.get("type", "")) for e in events}
+    inspected_surfaces = {
+        str((e.get("payload") or {}).get("surface", ""))
+        for e in events
+        if e.get("type") == "artifact_inspected"
+    }
+
+    # 1. Model Selection & Tuning (25%)
+    model_selection = 0.0
+    if check_map.get("check_valid_artifact_json"):
+        model_selection += 20.0
+    if check_map.get("check_model_selection_and_calibration"):
+        model_selection += 60.0
+    if "model_inspector" in inspected_surfaces or _has_code_change(submitted_files, scenario):
+        model_selection += 20.0
+
+    # 2. Data Analysis & Drift (20%)
+    data_analysis = 0.0
+    if "dataset_preview" in inspected_surfaces:
+        data_analysis += 30.0
+    if "drift_dashboard" in inspected_surfaces or "log_inspected" in event_types:
+        data_analysis += 30.0
+    if inspected_surfaces or "log_inspected" in event_types:
+        data_analysis += 20.0
+    exp_raw = str(submitted_files.get("experiment_plan.json") or "").lower()
+    chat_raw = " ".join(str(m.get("text", "")).lower() for m in messages if m.get("role") == "candidate")
+    if any(kw in (exp_raw + " " + chat_raw) for kw in ("psi", "drift", "shift", "device_age", "sentinel", "ece")):
+        data_analysis += 20.0
+
+    # 3. Experiment Design (20%)
+    experiment_design = 0.0
+    if check_map.get("check_experiment_split_and_metric"):
+        experiment_design += 60.0
+    if check_map.get("check_hypothesis_evidence"):
+        experiment_design += 40.0
+
+    # 4. Results Communication (20%)
+    results_comm = _score_channel_communication(
+        messages,
+        ("drift", "psi", "calibrat", "pr-auc", "pr_auc", "canary", "xgb", "threshold", "root cause"),
+    )
+
+    # 5. Production Readiness (15%)
+    prod_ready = 0.0
+    if check_map.get("check_production_rollout_guardrails"):
+        prod_ready += 70.0
+    sla_seconds = max(1, int(scenario.sla_seconds))
+    if verification.passed:
+        prod_ready += 30.0 if elapsed_seconds <= sla_seconds else 15.0
+
+    return {
+        "Model Selection & Tuning": min(100.0, round(model_selection, 2)),
+        "Data Analysis & Drift": min(100.0, round(data_analysis, 2)),
+        "Experiment Design": min(100.0, round(experiment_design, 2)),
+        "Results Communication": min(100.0, round(results_comm, 2)),
+        "Production Readiness": min(100.0, round(prod_ready, 2)),
+    }
+
+
+def compute_track_dimension_scores(
+    scenario: ScenarioDetail,
+    submitted_files: dict[str, str],
+    verification: VerificationResult,
+    events: list[dict[str, Any]],
+    messages: list[dict[str, Any]],
+    elapsed_seconds: int,
+) -> dict[str, float]:
+    if scenario.track == "ml":
+        return compute_ml_dimension_scores(
+            scenario=scenario,
+            submitted_files=submitted_files,
+            verification=verification,
+            events=events,
+            messages=messages,
+            elapsed_seconds=elapsed_seconds,
+        )
+    return compute_swe_dimension_scores(
+        scenario=scenario,
+        submitted_files=submitted_files,
+        verification=verification,
+        events=events,
+        messages=messages,
+        elapsed_seconds=elapsed_seconds,
+    )
 
 
 def compute_weighted_overall_score(

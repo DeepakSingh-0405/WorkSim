@@ -93,7 +93,7 @@ export function ScorecardView({ userEmail, session, scorecard }) {
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 id="verification-heading" className="text-base font-semibold text-[var(--text-primary)]">
-                Authoritative Sandbox Verification
+                Authoritative Verification
               </h2>
               <span
                 className={`rounded px-2 py-0.5 text-xs font-medium ${
@@ -107,7 +107,10 @@ export function ScorecardView({ userEmail, session, scorecard }) {
               </span>
             </div>
             <p className="mt-1 text-xs text-[var(--text-muted)]">
-              Runner: {verification.runner || "vercel-sandbox"} · Network disabled during test execution
+              Runner: {verification.runner || "vercel-sandbox"} ·{" "}
+              {verification.runner === "ml-deterministic"
+                ? "Deterministic ML artifact & rubric checks"
+                : "Network disabled during test execution"}
             </p>
 
             {checks.length === 0 ? (
