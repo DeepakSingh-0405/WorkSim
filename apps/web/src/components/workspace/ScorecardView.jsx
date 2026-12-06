@@ -110,7 +110,9 @@ export function ScorecardView({ userEmail, session, scorecard }) {
               Runner: {verification.runner || "vercel-sandbox"} ·{" "}
               {verification.runner === "ml-deterministic"
                 ? "Deterministic ML artifact & rubric checks"
-                : "Network disabled during test execution"}
+                : verification.runner === "pm-deterministic"
+                  ? "Deterministic PM PRD, prioritization & metrics checks"
+                  : "Network disabled during test execution"}
             </p>
 
             {checks.length === 0 ? (

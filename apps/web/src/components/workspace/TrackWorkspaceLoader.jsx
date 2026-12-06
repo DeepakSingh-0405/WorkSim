@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { AppShell } from "../AppShell";
 import { MlWorkspace } from "./ml/MlWorkspace";
+import { PmWorkspace } from "./pm/PmWorkspace";
 import { SweWorkspace } from "./swe/SweWorkspace";
 
 export function TrackWorkspaceLoader({ userEmail, accessToken, initialSession }) {
@@ -15,6 +16,9 @@ export function TrackWorkspaceLoader({ userEmail, accessToken, initialSession })
       break;
     case "ml":
       content = <MlWorkspace accessToken={accessToken} initialSession={initialSession} />;
+      break;
+    case "pm":
+      content = <PmWorkspace accessToken={accessToken} initialSession={initialSession} />;
       break;
     default:
       content = (
