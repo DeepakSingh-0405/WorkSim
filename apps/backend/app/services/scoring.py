@@ -323,6 +323,201 @@ def compute_pm_dimension_scores(
     }
 
 
+def compute_sales_dimension_scores(
+    scenario: ScenarioDetail,
+    submitted_files: dict[str, str],
+    verification: VerificationResult,
+    events: list[dict[str, Any]],
+    messages: list[dict[str, Any]],
+    elapsed_seconds: int,
+) -> dict[str, float]:
+    check_map = {check.name: check.passed for check in verification.checks}
+    event_types = {str(e.get("type", "")) for e in events}
+    inspected_surfaces = {
+        str((e.get("payload") or {}).get("surface", ""))
+        for e in events
+        if e.get("type") == "artifact_inspected"
+    }
+
+    # 1. Objection Handling (25%)
+    objection_score = 0.0
+    if check_map.get("check_cpq_pricing_and_margin"):
+        objection_score += 45.0
+    if check_map.get("check_objection_and_value_email"):
+        objection_score += 35.0
+    if "cpq_calculator" in inspected_surfaces or _has_code_change(submitted_files, scenario):
+        objection_score += 20.0
+
+    # 2. Prospecting & Discovery (20%)
+    discovery_score = 0.0
+    if check_map.get("check_meddic_discovery_notes"):
+        discovery_score += 65.0
+    if "crm_pipeline" in inspected_surfaces or "log_inspected" in event_types:
+        discovery_score += 35.0
+
+    # 3. Solution Presentation (20%)
+    presentation_score = 0.0
+    if check_map.get("check_valid_sales_artifacts"):
+        presentation_score += 30.0
+    if check_map.get("check_objection_and_value_email"):
+        presentation_score += 45.0
+    if "email_composer" in inspected_surfaces:
+        presentation_score += 25.0
+
+    # 4. Relationship Building (20%)
+    relationship_score = _score_channel_communication(
+        messages,
+        ("soc2", "saml", "ciso", "cfo", "champion", "maya", "david", "margin", "discount", "payback"),
+    )
+
+    # 5. Closing Technique (15%)
+    closing_score = 0.0
+    if check_map.get("check_closing_and_payment_terms"):
+        closing_score += 70.0
+    sla_seconds = max(1, int(scenario.sla_seconds))
+    if verification.passed:
+        closing_score += 30.0 if elapsed_seconds <= sla_seconds else 15.0
+
+    return {
+        "Objection Handling": min(100.0, round(objection_score, 2)),
+        "Prospecting & Discovery": min(100.0, round(discovery_score, 2)),
+        "Solution Presentation": min(100.0, round(presentation_score, 2)),
+        "Relationship Building": min(100.0, round(relationship_score, 2)),
+        "Closing Technique": min(100.0, round(closing_score, 2)),
+    }
+
+
+def compute_devops_dimension_scores(
+    scenario: ScenarioDetail,
+    submitted_files: dict[str, str],
+    verification: VerificationResult,
+    events: list[dict[str, Any]],
+    messages: list[dict[str, Any]],
+    elapsed_seconds: int,
+) -> dict[str, float]:
+    check_map = {check.name: check.passed for check in verification.checks}
+    event_types = {str(e.get("type", "")) for e in events}
+    inspected_surfaces = {
+        str((e.get("payload") or {}).get("surface", ""))
+        for e in events
+        if e.get("type") == "artifact_inspected"
+    }
+
+    # 1. Infrastructure Diagnosis (25%)
+    diag_score = 0.0
+    if check_map.get("check_infra_oom_and_replica_sizing"):
+        diag_score += 55.0
+    if "terminal_command_run" in event_types:
+        diag_score += 25.0
+    if "topology_telemetry" in inspected_surfaces or "log_inspected" in event_types:
+        diag_score += 20.0
+
+    # 2. Incident Response (25%)
+    comm_score = _score_channel_communication(
+        messages,
+        ("oom", "137", "512mi", "1024mi", "terraform", "tf-lock", "runbook", "mitigat", "rollback"),
+    )
+    sla_seconds = max(1, int(scenario.sla_seconds))
+    runbook_bonus = 20.0 if "runbooks" in inspected_surfaces else 0.0
+    sla_bonus = (20.0 if elapsed_seconds <= sla_seconds else 10.0) if verification.passed else 0.0
+    incident_response = comm_score * 0.6 + runbook_bonus + sla_bonus
+
+    # 3. Automation & Tooling (20%)
+    automation_score = 0.0
+    if check_map.get("check_terraform_lock_and_automation"):
+        automation_score += 75.0
+    if "terminal_command_run" in event_types or _has_code_change(submitted_files, scenario):
+        automation_score += 25.0
+
+    # 4. Monitoring & Alerting (15%)
+    monitoring_score = 0.0
+    if check_map.get("check_promql_monitoring_alert"):
+        monitoring_score += 65.0
+    if "grafana_dashboard" in inspected_surfaces:
+        monitoring_score += 35.0
+
+    # 5. Post-Mortem Documentation (15%)
+    postmortem_score = 0.0
+    if check_map.get("check_valid_devops_artifacts"):
+        postmortem_score += 25.0
+    if check_map.get("check_blameless_postmortem"):
+        postmortem_score += 75.0
+
+    return {
+        "Infrastructure Diagnosis": min(100.0, round(diag_score, 2)),
+        "Incident Response": min(100.0, round(incident_response, 2)),
+        "Automation & Tooling": min(100.0, round(automation_score, 2)),
+        "Monitoring & Alerting": min(100.0, round(monitoring_score, 2)),
+        "Post-Mortem Documentation": min(100.0, round(postmortem_score, 2)),
+    }
+
+
+def compute_fde_dimension_scores(
+    scenario: ScenarioDetail,
+    submitted_files: dict[str, str],
+    verification: VerificationResult,
+    events: list[dict[str, Any]],
+    messages: list[dict[str, Any]],
+    elapsed_seconds: int,
+) -> dict[str, float]:
+    check_map = {check.name: check.passed for check in verification.checks}
+    event_types = {str(e.get("type", "")) for e in events}
+    inspected_surfaces = {
+        str((e.get("payload") or {}).get("surface", ""))
+        for e in events
+        if e.get("type") == "artifact_inspected"
+    }
+
+    # 1. Client Engineering (25%)
+    client_eng = 0.0
+    for check_name, pts in (
+        ("test_verifies_valid_sha256_hmac_signature", 30.0),
+        ("test_supports_dual_secret_rotation", 30.0),
+        ("test_rejects_tampered_or_missing_signature", 25.0),
+    ):
+        if check_map.get(check_name):
+            client_eng += pts
+    if _has_code_change(submitted_files, scenario):
+        client_eng += 15.0
+
+    # 2. Rapid Prototyping (20%)
+    rapid_proto = 0.0
+    if check_map.get("test_normalizes_legacy_and_v2_payloads"):
+        rapid_proto += 70.0
+    if "terminal_command_run" in event_types or "log_inspected" in event_types:
+        rapid_proto += 30.0
+
+    # 3. Technical Communication (20%)
+    tech_comm = _score_channel_communication(
+        messages,
+        ("hmac", "sha256", "rotation", "secondary", "meridian", "legacy", "zero-downtime", "webhook", "cutover"),
+    )
+
+    # 4. Solution Architecture (20%)
+    sol_arch = 0.0
+    if check_map.get("test_client_proposal_architecture_plan"):
+        sol_arch += 75.0
+    if "client_brief" in inspected_surfaces:
+        sol_arch += 25.0
+
+    # 5. Stakeholder Management (15%)
+    stakeholder_mgmt = 0.0
+    proposal_raw = str(submitted_files.get("client_proposal.json") or "").lower()
+    if any(kw in proposal_raw for kw in ("claire", "arjun", "infosec", "friday", "cutover", "window", "sign")):
+        stakeholder_mgmt += 60.0
+    sla_seconds = max(1, int(scenario.sla_seconds))
+    if verification.passed:
+        stakeholder_mgmt += 40.0 if elapsed_seconds <= sla_seconds else 20.0
+
+    return {
+        "Client Engineering": min(100.0, round(client_eng, 2)),
+        "Rapid Prototyping": min(100.0, round(rapid_proto, 2)),
+        "Technical Communication": min(100.0, round(tech_comm, 2)),
+        "Solution Architecture": min(100.0, round(sol_arch, 2)),
+        "Stakeholder Management": min(100.0, round(stakeholder_mgmt, 2)),
+    }
+
+
 def compute_track_dimension_scores(
     scenario: ScenarioDetail,
     submitted_files: dict[str, str],
@@ -342,6 +537,33 @@ def compute_track_dimension_scores(
         )
     if scenario.track == "pm":
         return compute_pm_dimension_scores(
+            scenario=scenario,
+            submitted_files=submitted_files,
+            verification=verification,
+            events=events,
+            messages=messages,
+            elapsed_seconds=elapsed_seconds,
+        )
+    if scenario.track == "sales":
+        return compute_sales_dimension_scores(
+            scenario=scenario,
+            submitted_files=submitted_files,
+            verification=verification,
+            events=events,
+            messages=messages,
+            elapsed_seconds=elapsed_seconds,
+        )
+    if scenario.track == "devops":
+        return compute_devops_dimension_scores(
+            scenario=scenario,
+            submitted_files=submitted_files,
+            verification=verification,
+            events=events,
+            messages=messages,
+            elapsed_seconds=elapsed_seconds,
+        )
+    if scenario.track == "fde":
+        return compute_fde_dimension_scores(
             scenario=scenario,
             submitted_files=submitted_files,
             verification=verification,

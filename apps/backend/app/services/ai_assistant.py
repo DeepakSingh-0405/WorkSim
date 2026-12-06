@@ -134,6 +134,55 @@ def build_bounded_context(
             f"\nAnalytics tables: {tables_summary or '(none)'}\n"
             f"Roadmap backlog:\n{backlog_summary or '(none)'}\n"
         )
+    elif scenario.track == "sales":
+        system_prompt = (
+            "You are a helpful VP of Enterprise Sales / Deal Desk colleague in the WorkSim deal room. "
+            "Help the candidate navigate procurement discount pushback, CISO SOC2/SSO objections, "
+            "CPQ margin floors, MEDDIC qualification, and closing plans concisely. "
+            "You are strictly advisory: NEVER claim deal checks passed or alter commercial policy authority."
+        )
+        cpq = scenario.initial_codebase.get("cpq_catalog") or {}
+        crm = scenario.initial_codebase.get("crm_pipeline") or []
+        crm_summary = "\n".join(
+            f"- {opp.get('account')} ({opp.get('stage')}): ARR=${opp.get('arr_potential_usd')}, seats={opp.get('target_seats')}"
+            for opp in crm[:5]
+            if isinstance(opp, dict)
+        )
+        extra_context = (
+            f"\nCPQ policy: max_discount={cpq.get('max_discount_pct')}%, min_margin={cpq.get('min_gross_margin_pct')}%\n"
+            f"CRM pipeline:\n{crm_summary or '(none)'}\n"
+        )
+    elif scenario.track == "devops":
+        system_prompt = (
+            "You are a helpful Principal Site Reliability Engineer colleague in the WorkSim SEV-1 channel. "
+            "Help the candidate triage simulated OOMKills (exit 137), stale Terraform locks, PromQL saturation alerts, "
+            "and blameless post-mortems concisely. You are strictly advisory and operating ONLY on a simulated cluster."
+        )
+        topology = scenario.initial_codebase.get("topology") or []
+        grafana = scenario.initial_codebase.get("grafana_metrics") or []
+        topo_summary = ", ".join(
+            f"{n.get('name')}={n.get('status')}" for n in topology[:5] if isinstance(n, dict)
+        )
+        metrics_summary = ", ".join(
+            f"{m.get('panel')}: {m.get('current')}" for m in grafana[:4] if isinstance(m, dict)
+        )
+        extra_context = (
+            f"\nSimulated topology: {topo_summary or '(none)'}\n"
+            f"Grafana metrics: {metrics_summary or '(none)'}\n"
+        )
+    elif scenario.track == "fde":
+        system_prompt = (
+            "You are a helpful Staff Forward Deployed Engineer colleague helping integrate Meridian Bank. "
+            "Assist concisely with constant-time HMAC-SHA256 verification, dual-secret key rotation, "
+            "legacy payload normalization, and executive cutover communication. "
+            "You are strictly advisory: NEVER claim sandbox tests passed or alter verification outcomes."
+        )
+        brief = scenario.initial_codebase.get("client_brief") or {}
+        reqs = "; ".join(brief.get("requirements") or [])
+        extra_context = (
+            f"\nClient: {brief.get('client_name', 'Enterprise Client')} · Window: {brief.get('go_live_window', '')}\n"
+            f"Requirements: {reqs or '(none)'}\n"
+        )
     else:
         system_prompt = (
             "You are a helpful Senior Software Engineer colleague in the WorkSim incident channel. "

@@ -162,6 +162,72 @@ class VerificationTests(unittest.TestCase):
 """ + _UNITTEST_JSON_FOOTER
 
 
+FDE_WEBHOOK_VERIFICATION_SCRIPT = """import hashlib
+import hmac
+import json
+import unittest
+
+from src.webhook_adapter import WebhookAdapter
+
+
+def _sign(secret: str, raw: bytes) -> str:
+    return "sha256=" + hmac.new(secret.encode("utf-8"), raw, hashlib.sha256).hexdigest()
+
+
+class VerificationTests(unittest.TestCase):
+    def test_verifies_valid_sha256_hmac_signature(self):
+        adapter = WebhookAdapter("sec-primary")
+        raw = b'{"event_id":"ev-1","amount_cents":2500,"timestamp":"2026-12-06T10:00:00Z"}'
+        out = adapter.handle_webhook(
+            raw,
+            _sign("sec-primary", raw),
+            {"event_id": "ev-1", "amount_cents": 2500, "timestamp": "2026-12-06T10:00:00Z"},
+        )
+        self.assertEqual(out["event_id"], "ev-1")
+        self.assertEqual(out["amount_cents"], 2500)
+
+    def test_supports_dual_secret_rotation(self):
+        adapter = WebhookAdapter("sec-new", "sec-old")
+        raw = b'{"event_id":"ev-2","amount_cents":9900,"timestamp":"2026-12-06T10:05:00Z"}'
+        out = adapter.handle_webhook(
+            raw,
+            _sign("sec-old", raw),
+            {"event_id": "ev-2", "amount_cents": 9900, "timestamp": "2026-12-06T10:05:00Z"},
+        )
+        self.assertEqual(out["event_id"], "ev-2")
+
+    def test_rejects_tampered_or_missing_signature(self):
+        adapter = WebhookAdapter("sec-primary", "sec-old")
+        raw = b'{"event_id":"ev-3","amount_cents":1000,"timestamp":"2026-12-06T10:10:00Z"}'
+        with self.assertRaises(ValueError):
+            adapter.handle_webhook(raw, "sha256=deadbeef", {"event_id": "ev-3", "amount_cents": 1000, "timestamp": "2026-12-06T10:10:00Z"})
+        with self.assertRaises(ValueError):
+            adapter.handle_webhook(raw, "", {"event_id": "ev-3", "amount_cents": 1000, "timestamp": "2026-12-06T10:10:00Z"})
+
+    def test_normalizes_legacy_and_v2_payloads(self):
+        adapter = WebhookAdapter("sec-primary")
+        raw = b'{"txn_ref":"tx-legacy-9","amt_cents":4500,"ts":"2026-12-06T10:15:00Z"}'
+        out = adapter.handle_webhook(
+            raw,
+            _sign("sec-primary", raw),
+            {"txn_ref": "tx-legacy-9", "amt_cents": 4500, "ts": "2026-12-06T10:15:00Z"},
+        )
+        self.assertEqual(out["event_id"], "tx-legacy-9")
+        self.assertEqual(out["amount_cents"], 4500)
+        self.assertEqual(out["timestamp"], "2026-12-06T10:15:00Z")
+
+    def test_client_proposal_architecture_plan(self):
+        with open("client_proposal.json", "r", encoding="utf-8") as fh:
+            proposal = json.load(fh)
+        self.assertIsInstance(proposal, dict)
+        strategy = str(proposal.get("cutover_strategy") or "").lower()
+        self.assertTrue("zero" in strategy or "canary" in strategy or "dual" in strategy or "rolling" in strategy)
+        self.assertGreaterEqual(len(str(proposal.get("architecture_summary") or "").strip()), 25)
+        self.assertGreaterEqual(len(str(proposal.get("dual_secret_rotation_plan") or "").strip()), 20)
+        self.assertGreaterEqual(len(str(proposal.get("stakeholder_next_step") or "").strip()), 15)
+""" + _UNITTEST_JSON_FOOTER
+
+
 @dataclass(frozen=True)
 class SweScenarioVerifier:
     required_file: str
@@ -180,6 +246,10 @@ SWE_SCENARIO_VERIFIERS: dict[str, SweScenarioVerifier] = {
     "11111111-1111-4111-8111-111111111103": SweScenarioVerifier(
         required_file="src/inventory_service.py",
         verification_script=SWE_INVENTORY_VERIFICATION_SCRIPT,
+    ),
+    "11111111-1111-4111-8111-111111111601": SweScenarioVerifier(
+        required_file="src/webhook_adapter.py",
+        verification_script=FDE_WEBHOOK_VERIFICATION_SCRIPT,
     ),
 }
 
@@ -579,6 +649,288 @@ def _verify_pm_submission(submitted_files: dict[str, str]) -> VerificationResult
     )
 
 
+def _verify_sales_submission(
+    submitted_files: dict[str, str],
+    scenario: ScenarioDetail | None = None,
+) -> VerificationResult:
+    quote_raw = str(submitted_files.get("cpq_quote.json") or "")
+    strategy_raw = str(submitted_files.get("deal_strategy.json") or "")
+    email_text = str(submitted_files.get("customer_email.txt") or "").strip()
+
+    quote, quote_err = _parse_json_artifact(quote_raw)
+    strategy, strat_err = _parse_json_artifact(strategy_raw)
+    json_ok = quote is not None and strategy is not None
+    checks: list[VerificationCheck] = [
+        VerificationCheck(
+            name="check_valid_sales_artifacts",
+            passed=json_ok and len(email_text) >= 40,
+            detail=(
+                ""
+                if (json_ok and len(email_text) >= 40)
+                else "; ".join(part for part in (quote_err, strat_err) if part)
+                or "Provide valid cpq_quote.json, deal_strategy.json, and >=40-char customer_email.txt."
+            ),
+        )
+    ]
+
+    if not json_ok or quote is None or strategy is None:
+        return VerificationResult(
+            status="FAILED",
+            passed=False,
+            passed_count=0,
+            total_count=5,
+            checks=checks,
+            stderr="Malformed or missing Sales JSON/email artifacts.",
+            runner="sales-deterministic",
+        )
+
+    catalog = (scenario.initial_codebase.get("cpq_catalog") if scenario else None) or {}
+    list_seat = float(catalog.get("list_seat_annual_usd", 1020.0))
+    cost_seat = float(catalog.get("cost_per_seat_annual_usd", 190.0))
+    min_seats = int(catalog.get("min_seats", 120))
+    max_discount = float(catalog.get("max_discount_pct", 15.0))
+    min_margin = float(catalog.get("min_gross_margin_pct", 72.0))
+    soc2_price = float(catalog.get("soc2_package_annual_usd", 6000.0))
+    soc2_cost = float(catalog.get("soc2_package_cost_usd", 1200.0))
+    impl_price = float(catalog.get("implementation_fee_usd", 8000.0))
+    impl_cost = float(catalog.get("implementation_cost_usd", 3500.0))
+
+    try:
+        seats = int(quote.get("seats", 0))
+        term_months = int(quote.get("term_months", 0))
+        discount_pct = float(quote.get("discount_pct", 100.0))
+    except (TypeError, ValueError):
+        seats, term_months, discount_pct = 0, 0, 100.0
+
+    include_soc2 = quote.get("include_soc2_package") is True
+    include_impl = quote.get("include_implementation") is True
+
+    seat_rev = seats * list_seat * max(0.0, 1.0 - discount_pct / 100.0)
+    total_rev = seat_rev + (soc2_price if include_soc2 else 0.0) + (impl_price if include_impl else 0.0)
+    total_cost = seats * cost_seat + (soc2_cost if include_soc2 else 0.0) + (impl_cost if include_impl else 0.0)
+    gross_margin_pct = ((total_rev - total_cost) / total_rev) * 100.0 if total_rev > 0 else 0.0
+
+    cpq_ok = (
+        seats >= min_seats
+        and term_months >= 12
+        and 0.0 <= discount_pct <= max_discount
+        and gross_margin_pct >= min_margin
+        and include_soc2
+    )
+    checks.append(
+        VerificationCheck(
+            name="check_cpq_pricing_and_margin",
+            passed=cpq_ok,
+            detail=(
+                f"Verified {seats} seats, {discount_pct:.1f}% discount, {gross_margin_pct:.1f}% margin, SOC2 included."
+                if cpq_ok
+                else f"Require seats>={min_seats}, term>=12m, discount<={max_discount}%, margin>={min_margin}% (got {gross_margin_pct:.1f}%), and include_soc2_package=true."
+            ),
+        )
+    )
+
+    meddic_fields = (
+        str(strategy.get("meddic_metrics") or "").strip(),
+        str(strategy.get("economic_buyer") or "").strip(),
+        str(strategy.get("decision_criteria") or "").strip(),
+        str(strategy.get("champion") or "").strip(),
+        str(strategy.get("identified_pain") or "").strip(),
+        str(strategy.get("discovery_notes") or "").strip(),
+    )
+    meddic_ok = all(len(val) >= 5 for val in meddic_fields) and len(" ".join(meddic_fields)) >= 60
+    checks.append(
+        VerificationCheck(
+            name="check_meddic_discovery_notes",
+            passed=meddic_ok,
+            detail=(
+                ""
+                if meddic_ok
+                else "Complete all MEDDIC fields (metrics, economic_buyer, decision_criteria, champion, identified_pain, discovery_notes)."
+            ),
+        )
+    )
+
+    email_lower = email_text.lower()
+    email_ok = (
+        len(email_text) >= 80
+        and any(kw in email_lower for kw in ("soc2", "saml", "sso", "security"))
+        and any(kw in email_lower for kw in ("roi", "payback", "discount", "value", "annual", "seat", "$"))
+        and "[draft" not in email_lower
+    )
+    checks.append(
+        VerificationCheck(
+            name="check_objection_and_value_email",
+            passed=email_ok,
+            detail=(
+                ""
+                if email_ok
+                else "Write a complete buyer email (>=80 chars, no template placeholder) addressing SOC2/SSO security and ROI/pricing value."
+            ),
+        )
+    )
+
+    next_step = str(quote.get("close_plan_next_step") or "").strip()
+    payment_terms = str(quote.get("payment_terms") or "").strip().lower()
+    closing_ok = (
+        len(next_step) >= 15
+        and payment_terms in {"net 30", "net 45", "net 15", "due on receipt", "upfront"}
+        and any(kw in (email_lower + " " + next_step.lower()) for kw in ("sign", "close", "call", "review", "date", "schedule", "redline"))
+    )
+    checks.append(
+        VerificationCheck(
+            name="check_closing_and_payment_terms",
+            passed=closing_ok,
+            detail=(
+                ""
+                if closing_ok
+                else "Set Net 15/30/45 payment_terms and a concrete >=15-char close_plan_next_step + CTA in email."
+            ),
+        )
+    )
+
+    passed_count = sum(1 for c in checks if c.passed)
+    all_passed = passed_count == len(checks)
+    return VerificationResult(
+        status="PASSED" if all_passed else "FAILED",
+        passed=all_passed,
+        passed_count=passed_count,
+        total_count=len(checks),
+        checks=checks,
+        runner="sales-deterministic",
+    )
+
+
+def _verify_devops_submission(submitted_files: dict[str, str]) -> VerificationResult:
+    rem_raw = str(submitted_files.get("remediation_plan.json") or "")
+    pm_raw = str(submitted_files.get("postmortem.json") or "")
+    rem, rem_err = _parse_json_artifact(rem_raw)
+    pm, pm_err = _parse_json_artifact(pm_raw)
+
+    json_ok = rem is not None and pm is not None
+    checks: list[VerificationCheck] = [
+        VerificationCheck(
+            name="check_valid_devops_artifacts",
+            passed=json_ok,
+            detail="" if json_ok else "; ".join(part for part in (rem_err, pm_err) if part),
+        )
+    ]
+
+    if not json_ok or rem is None or pm is None:
+        return VerificationResult(
+            status="FAILED",
+            passed=False,
+            passed_count=0,
+            total_count=5,
+            checks=checks,
+            stderr="Malformed or missing DevOps remediation/postmortem JSON.",
+            runner="devops-deterministic",
+        )
+
+    component = str(rem.get("root_cause_component") or "").strip().lower()
+    try:
+        mem_mi = int(rem.get("oom_memory_limit_mi", 0))
+        hpa_min = int(rem.get("hpa_min_replicas", 0))
+    except (TypeError, ValueError):
+        mem_mi, hpa_min = 0, 0
+    diag_ok = (
+        any(tok in component for tok in ("checkout-api", "checkout_api", "pod", "oom", "memory"))
+        and mem_mi >= 1024
+        and hpa_min >= 2
+    )
+    checks.append(
+        VerificationCheck(
+            name="check_infra_oom_and_replica_sizing",
+            passed=diag_ok,
+            detail=(
+                ""
+                if diag_ok
+                else "Identify checkout-api OOMKill component, raise oom_memory_limit_mi >= 1024, and set hpa_min_replicas >= 2."
+            ),
+        )
+    )
+
+    lock_action = str(rem.get("terraform_lock_action") or "").strip().lower()
+    guardrail = str(rem.get("automation_guardrail") or "").strip()
+    auto_ok = (
+        any(tok in lock_action for tok in ("verify", "unlock", "force-unlock"))
+        and len(guardrail) >= 20
+        and any(tok in guardrail.lower() for tok in ("ci", "lock", "timeout", "rollback", "pipeline", "terraform"))
+    )
+    checks.append(
+        VerificationCheck(
+            name="check_terraform_lock_and_automation",
+            passed=auto_ok,
+            detail=(
+                ""
+                if auto_ok
+                else "Verify stale lock before safe unlock and provide >=20-char automation_guardrail for CI/Terraform lock hygiene."
+            ),
+        )
+    )
+
+    promql = str(rem.get("promql_alert_expr") or "").strip()
+    try:
+        alert_pct = float(rem.get("alert_threshold_pct", 100))
+    except (TypeError, ValueError):
+        alert_pct = 100.0
+    obs_ok = (
+        len(promql) >= 20
+        and any(tok in promql.lower() for tok in ("memory", "working_set", "oom", "5xx", "restarts"))
+        and 50.0 <= alert_pct <= 85.0
+    )
+    checks.append(
+        VerificationCheck(
+            name="check_promql_monitoring_alert",
+            passed=obs_ok,
+            detail=(
+                ""
+                if obs_ok
+                else "Configure PromQL saturation expression referencing memory/working_set and alert_threshold_pct <= 85."
+            ),
+        )
+    )
+
+    summary = str(pm.get("incident_summary") or "").strip()
+    root_cause = str(pm.get("root_cause") or "").strip()
+    mitigation = str(pm.get("mitigation_steps") or "").strip()
+    blameless = pm.get("blameless_tone_confirmed") is True
+    raw_actions = pm.get("action_items")
+    actions = (
+        [str(a).strip() for a in raw_actions if len(str(a).strip()) >= 10]
+        if isinstance(raw_actions, list)
+        else []
+    )
+    pm_ok = (
+        blameless
+        and len(summary) >= 20
+        and len(root_cause) >= 20
+        and len(mitigation) >= 20
+        and len(actions) >= 2
+    )
+    checks.append(
+        VerificationCheck(
+            name="check_blameless_postmortem",
+            passed=pm_ok,
+            detail=(
+                ""
+                if pm_ok
+                else "Complete blameless postmortem.json (blameless_tone_confirmed=true, summary, root_cause, mitigation_steps, >=2 action items)."
+            ),
+        )
+    )
+
+    passed_count = sum(1 for c in checks if c.passed)
+    all_passed = passed_count == len(checks)
+    return VerificationResult(
+        status="PASSED" if all_passed else "FAILED",
+        passed=all_passed,
+        passed_count=passed_count,
+        total_count=len(checks),
+        checks=checks,
+        runner="devops-deterministic",
+    )
+
+
 async def verify_submission(
     scenario: ScenarioDetail,
     submitted_files: dict[str, str],
@@ -608,7 +960,31 @@ async def verify_submission(
             return await executor(submitted_files)
         return _verify_pm_submission(submitted_files)
 
-    if scenario.track != "swe":
+    if scenario.track == "sales":
+        if not submitted_files:
+            return VerificationResult(
+                status="FAILED",
+                passed=False,
+                stderr="Missing Sales deal submission artifacts.",
+                runner="sales-deterministic",
+            )
+        if executor is not None:
+            return await executor(submitted_files)
+        return _verify_sales_submission(submitted_files, scenario)
+
+    if scenario.track == "devops":
+        if not submitted_files:
+            return VerificationResult(
+                status="FAILED",
+                passed=False,
+                stderr="Missing DevOps remediation/postmortem artifacts.",
+                runner="devops-deterministic",
+            )
+        if executor is not None:
+            return await executor(submitted_files)
+        return _verify_devops_submission(submitted_files)
+
+    if scenario.track not in {"swe", "fde"}:
         return VerificationResult(
             status="FAILED",
             passed=False,
