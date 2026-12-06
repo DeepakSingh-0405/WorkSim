@@ -112,6 +112,28 @@ def build_bounded_context(
             f"\nDrift summary: {drift_summary or '(none)'}\n"
             f"Candidate models:\n{models_summary or '(none)'}\n"
         )
+    elif scenario.track == "pm":
+        system_prompt = (
+            "You are a helpful Principal Product Manager colleague in the WorkSim warroom channel. "
+            "Help the candidate reason through cohort/funnel SQL findings, RICE prioritization tradeoffs, "
+            "sprint capacity limits, testable user stories, and North Star vs guardrail metrics concisely. "
+            "You are strictly advisory: NEVER claim checks have passed, NEVER invent cohort numbers, "
+            "and NEVER claim authority over final scorecard grading."
+        )
+        tables = scenario.initial_codebase.get("analytics_tables") or {}
+        backlog = scenario.initial_codebase.get("roadmap_backlog") or []
+        tables_summary = ", ".join(
+            f"{name} ({len(rows)} rows)" for name, rows in tables.items() if isinstance(rows, list)
+        )
+        backlog_summary = "\n".join(
+            f"- {item.get('id')}: {item.get('title')} (R={item.get('reach')}, I={item.get('impact')}, C={item.get('confidence')}, E={item.get('effort')})"
+            for item in backlog[:6]
+            if isinstance(item, dict)
+        )
+        extra_context = (
+            f"\nAnalytics tables: {tables_summary or '(none)'}\n"
+            f"Roadmap backlog:\n{backlog_summary or '(none)'}\n"
+        )
     else:
         system_prompt = (
             "You are a helpful Senior Software Engineer colleague in the WorkSim incident channel. "

@@ -254,6 +254,75 @@ def compute_ml_dimension_scores(
     }
 
 
+def compute_pm_dimension_scores(
+    scenario: ScenarioDetail,
+    submitted_files: dict[str, str],
+    verification: VerificationResult,
+    events: list[dict[str, Any]],
+    messages: list[dict[str, Any]],
+    elapsed_seconds: int,
+) -> dict[str, float]:
+    check_map = {check.name: check.passed for check in verification.checks}
+    event_types = {str(e.get("type", "")) for e in events}
+    inspected_surfaces = {
+        str((e.get("payload") or {}).get("surface", ""))
+        for e in events
+        if e.get("type") == "artifact_inspected"
+    }
+
+    # 1. User Story Quality (25%)
+    story_quality = 0.0
+    if check_map.get("check_valid_pm_artifact_json"):
+        story_quality += 20.0
+    if check_map.get("check_user_stories_and_acceptance_criteria"):
+        story_quality += 60.0
+    if "prd_editor" in inspected_surfaces or _has_code_change(submitted_files, scenario):
+        story_quality += 20.0
+
+    # 2. Problem Definition (20%)
+    problem_def = 0.0
+    if check_map.get("check_problem_definition_and_evidence"):
+        problem_def += 50.0
+    if "duckdb_studio" in inspected_surfaces:
+        problem_def += 35.0
+    if "log_inspected" in event_types or inspected_surfaces:
+        problem_def += 15.0
+
+    # 3. Prioritization Framework (20%)
+    prioritization = 0.0
+    if check_map.get("check_prioritization_framework_rice"):
+        prioritization += 70.0
+    if "feature_kanban" in inspected_surfaces:
+        prioritization += 30.0
+
+    # 4. Stakeholder Alignment (20%)
+    comm_score = _score_channel_communication(
+        messages,
+        ("saml", "sso", "rice", "capacity", "sprint", "enterprise", "self-serve", "self_serve", "activation", "security"),
+    )
+    roadmap_raw = str(submitted_files.get("roadmap_plan.json") or "").lower()
+    tradeoff_ok = len(roadmap_raw) > 20 and any(
+        kw in roadmap_raw for kw in ("enterprise", "security", "sprint", "capacity", "saml", "sales")
+    )
+    stakeholder_alignment = comm_score * 0.8 + (20.0 if tradeoff_ok else 0.0)
+
+    # 5. Metrics & Success Criteria (15%)
+    metrics_score = 0.0
+    if check_map.get("check_metrics_and_guardrails"):
+        metrics_score += 70.0
+    sla_seconds = max(1, int(scenario.sla_seconds))
+    if verification.passed:
+        metrics_score += 30.0 if elapsed_seconds <= sla_seconds else 15.0
+
+    return {
+        "User Story Quality": min(100.0, round(story_quality, 2)),
+        "Problem Definition": min(100.0, round(problem_def, 2)),
+        "Prioritization Framework": min(100.0, round(prioritization, 2)),
+        "Stakeholder Alignment": min(100.0, round(stakeholder_alignment, 2)),
+        "Metrics & Success Criteria": min(100.0, round(metrics_score, 2)),
+    }
+
+
 def compute_track_dimension_scores(
     scenario: ScenarioDetail,
     submitted_files: dict[str, str],
@@ -264,6 +333,15 @@ def compute_track_dimension_scores(
 ) -> dict[str, float]:
     if scenario.track == "ml":
         return compute_ml_dimension_scores(
+            scenario=scenario,
+            submitted_files=submitted_files,
+            verification=verification,
+            events=events,
+            messages=messages,
+            elapsed_seconds=elapsed_seconds,
+        )
+    if scenario.track == "pm":
+        return compute_pm_dimension_scores(
             scenario=scenario,
             submitted_files=submitted_files,
             verification=verification,

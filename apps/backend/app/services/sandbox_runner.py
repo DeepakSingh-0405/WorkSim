@@ -448,6 +448,137 @@ def _verify_ml_submission(submitted_files: dict[str, str]) -> VerificationResult
     )
 
 
+def _verify_pm_submission(submitted_files: dict[str, str]) -> VerificationResult:
+    prd_raw = str(submitted_files.get("prd_document.json") or "")
+    roadmap_raw = str(submitted_files.get("roadmap_plan.json") or "")
+    prd, prd_err = _parse_json_artifact(prd_raw)
+    roadmap, roadmap_err = _parse_json_artifact(roadmap_raw)
+
+    json_ok = prd is not None and roadmap is not None
+    checks: list[VerificationCheck] = [
+        VerificationCheck(
+            name="check_valid_pm_artifact_json",
+            passed=json_ok,
+            detail="" if json_ok else "; ".join(part for part in (prd_err, roadmap_err) if part),
+        )
+    ]
+
+    if not json_ok or prd is None or roadmap is None:
+        return VerificationResult(
+            status="FAILED",
+            passed=False,
+            passed_count=0,
+            total_count=5,
+            checks=checks,
+            stderr="Malformed or missing PM JSON artifacts.",
+            runner="pm-deterministic",
+        )
+
+    problem_stmt = str(prd.get("problem_statement") or "").strip()
+    sql_evidence = str(prd.get("sql_evidence_summary") or "").strip()
+    problem_ok = (
+        len(problem_stmt) >= 30
+        and any(kw in problem_stmt.lower() for kw in ("saml", "sso", "onboard", "activat", "drop", "ttfv", "cohort"))
+        and len(sql_evidence) >= 20
+        and any(kw in sql_evidence.lower() for kw in ("saml", "cohort", "funnel", "activat", "ttfv", "61", "42", "24", "22", "drop"))
+    )
+    checks.append(
+        VerificationCheck(
+            name="check_problem_definition_and_evidence",
+            passed=problem_ok,
+            detail=(
+                ""
+                if problem_ok
+                else "Provide >=30-char problem_statement and >=20-char sql_evidence_summary citing cohort/funnel findings."
+            ),
+        )
+    )
+
+    stories = prd.get("user_stories")
+    valid_stories = 0
+    if isinstance(stories, list):
+        for item in stories:
+            if not isinstance(item, dict):
+                continue
+            role = str(item.get("role") or "").strip()
+            goal = str(item.get("goal") or "").strip()
+            criteria = str(item.get("acceptance_criteria") or "").strip()
+            if len(role) >= 3 and len(goal) >= 15 and len(criteria) >= 25:
+                valid_stories += 1
+    stories_ok = valid_stories >= 2
+    checks.append(
+        VerificationCheck(
+            name="check_user_stories_and_acceptance_criteria",
+            passed=stories_ok,
+            detail=(
+                ""
+                if stories_ok
+                else "Author at least 2 structured user stories with role, goal (>=15 chars), and testable acceptance_criteria (>=25 chars)."
+            ),
+        )
+    )
+
+    framework = str(roadmap.get("prioritization_framework") or "").strip().lower()
+    columns = roadmap.get("columns") if isinstance(roadmap.get("columns"), dict) else {}
+    now_items = [str(x) for x in (columns.get("now") or [])] if isinstance(columns.get("now"), list) else []
+    later_items = [str(x) for x in (columns.get("later") or [])] if isinstance(columns.get("later"), list) else []
+    rice_rationale = str(roadmap.get("rice_rationale") or "").strip()
+    prioritization_ok = (
+        "rice" in framework
+        and 1 <= len(now_items) <= 2
+        and "feat-defer-saml" in now_items
+        and "feat-custom-dark-theme" not in now_items
+        and "feat-custom-dark-theme" in later_items
+        and len(rice_rationale) >= 20
+    )
+    checks.append(
+        VerificationCheck(
+            name="check_prioritization_framework_rice",
+            passed=prioritization_ok,
+            detail=(
+                ""
+                if prioritization_ok
+                else "Use RICE prioritization, place feat-defer-saml in Now (<=2 items sprint cap), move feat-custom-dark-theme to Later, and provide >=20-char rice_rationale."
+            ),
+        )
+    )
+
+    north_star = str(prd.get("north_star_metric") or "").strip()
+    raw_guardrails = prd.get("guardrail_metrics")
+    guardrails = (
+        [str(g).strip() for g in raw_guardrails if len(str(g).strip()) >= 8]
+        if isinstance(raw_guardrails, list)
+        else []
+    )
+    metrics_ok = (
+        len(north_star) >= 10
+        and any(kw in north_star.lower() for kw in ("activat", "ttfv", "conver", "day-7", "day 7", "retention"))
+        and len(guardrails) >= 2
+    )
+    checks.append(
+        VerificationCheck(
+            name="check_metrics_and_guardrails",
+            passed=metrics_ok,
+            detail=(
+                ""
+                if metrics_ok
+                else "Define a concrete activation/TTFV north_star_metric and at least 2 guardrail_metrics (e.g. enterprise SAML compliance, support tickets)."
+            ),
+        )
+    )
+
+    passed_count = sum(1 for c in checks if c.passed)
+    all_passed = passed_count == len(checks)
+    return VerificationResult(
+        status="PASSED" if all_passed else "FAILED",
+        passed=all_passed,
+        passed_count=passed_count,
+        total_count=len(checks),
+        checks=checks,
+        runner="pm-deterministic",
+    )
+
+
 async def verify_submission(
     scenario: ScenarioDetail,
     submitted_files: dict[str, str],
@@ -464,6 +595,18 @@ async def verify_submission(
         if executor is not None:
             return await executor(submitted_files)
         return _verify_ml_submission(submitted_files)
+
+    if scenario.track == "pm":
+        if not submitted_files:
+            return VerificationResult(
+                status="FAILED",
+                passed=False,
+                stderr="Missing PM submission artifacts.",
+                runner="pm-deterministic",
+            )
+        if executor is not None:
+            return await executor(submitted_files)
+        return _verify_pm_submission(submitted_files)
 
     if scenario.track != "swe":
         return VerificationResult(
