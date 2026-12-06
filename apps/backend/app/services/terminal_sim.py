@@ -18,6 +18,7 @@ def simulate_terminal_command(
     logs: list[dict[str, Any]],
     sla_remaining_seconds: int,
     burn_cost_accrued: float,
+    simulated_cli: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     command = raw_command.strip()
     if not command:
@@ -28,6 +29,10 @@ def simulate_terminal_command(
     args = parts[1:]
 
     if cmd == "help":
+        extra_cmds = ""
+        if simulated_cli:
+            extra_list = "\n".join(f"  {key}" for key in sorted(simulated_cli.keys()))
+            extra_cmds = f"\n\nScenario simulated CLI commands (isolated/read-only):\n{extra_list}"
         return {
             "command": command,
             "output": (
@@ -41,9 +46,16 @@ def simulate_terminal_command(
                 "  status            Show server SLA remaining and burn cost\n"
                 "  pytest            Check authoritative verification policy\n"
                 "  clear             Clear terminal output history"
+                f"{extra_cmds}"
             ),
             "exit_code": 0,
         }
+
+    if simulated_cli:
+        normalized_cmd = " ".join(command.split()).lower()
+        for key, out in simulated_cli.items():
+            if normalized_cmd == str(key).strip().lower():
+                return {"command": command, "output": str(out), "exit_code": 0}
 
     if cmd == "clear":
         return {"command": command, "output": "__CLEAR__", "exit_code": 0}

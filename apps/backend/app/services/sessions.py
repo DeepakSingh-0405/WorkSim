@@ -326,6 +326,8 @@ def record_session_event(
     if event_req.type == "terminal_command":
         raw_command = str(event_req.payload.get("command") or "")
         _, sla_remaining, burn_cost, _ = _compute_runtime_metrics(row["started_at"], scenario)
+        raw_simulated = scenario.initial_codebase.get("simulated_cli")
+        simulated_cli = raw_simulated if isinstance(raw_simulated, dict) else None
         result = simulate_terminal_command(
             raw_command,
             files=current_files,
@@ -333,6 +335,7 @@ def record_session_event(
             logs=scenario.initial_logs,
             sla_remaining_seconds=sla_remaining,
             burn_cost_accrued=burn_cost,
+            simulated_cli=simulated_cli,
         )
         history = list(state.get("terminal_history") or [])
         if result["output"] == "__CLEAR__":
