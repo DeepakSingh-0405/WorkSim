@@ -2,8 +2,11 @@
 
 import Link from "next/link";
 import { AppShell } from "../AppShell";
+import { DevOpsWorkspace } from "./devops/DevOpsWorkspace";
+import { FdeWorkspace } from "./fde/FdeWorkspace";
 import { MlWorkspace } from "./ml/MlWorkspace";
 import { PmWorkspace } from "./pm/PmWorkspace";
+import { SalesWorkspace } from "./sales/SalesWorkspace";
 import { SweWorkspace } from "./swe/SweWorkspace";
 
 export function TrackWorkspaceLoader({ userEmail, accessToken, initialSession }) {
@@ -19,6 +22,15 @@ export function TrackWorkspaceLoader({ userEmail, accessToken, initialSession })
       break;
     case "pm":
       content = <PmWorkspace accessToken={accessToken} initialSession={initialSession} />;
+      break;
+    case "sales":
+      content = <SalesWorkspace accessToken={accessToken} initialSession={initialSession} />;
+      break;
+    case "devops":
+      content = <DevOpsWorkspace accessToken={accessToken} initialSession={initialSession} />;
+      break;
+    case "fde":
+      content = <FdeWorkspace accessToken={accessToken} initialSession={initialSession} />;
       break;
     default:
       content = (

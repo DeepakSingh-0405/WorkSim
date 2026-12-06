@@ -112,7 +112,11 @@ export function ScorecardView({ userEmail, session, scorecard }) {
                 ? "Deterministic ML artifact & rubric checks"
                 : verification.runner === "pm-deterministic"
                   ? "Deterministic PM PRD, prioritization & metrics checks"
-                  : "Network disabled during test execution"}
+                  : verification.runner === "sales-deterministic"
+                    ? "Deterministic CPQ margin, MEDDIC & deal checks"
+                    : verification.runner === "devops-deterministic"
+                      ? "Deterministic SRE infra, alerting & post-mortem checks"
+                      : "Network disabled during test execution (isolated sandbox)"}
             </p>
 
             {checks.length === 0 ? (
