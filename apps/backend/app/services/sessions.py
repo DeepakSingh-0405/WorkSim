@@ -1,5 +1,8 @@
+import asyncio
+import json
+from collections.abc import AsyncIterator, Callable
 from datetime import datetime, timezone
-from typing import Any, Awaitable, Callable
+from typing import Any, Awaitable
 from uuid import uuid4
 
 from fastapi import HTTPException, status
@@ -7,6 +10,8 @@ from fastapi import HTTPException, status
 from app.schemas.scenario import ScenarioDetail
 from app.schemas.session import (
     ALLOWED_TRANSITIONS,
+    ColleagueInfo,
+    ColleagueRosterResponse,
     RecordEventRequest,
     SaveDraftRequest,
     ScorecardResponse,
@@ -15,8 +20,18 @@ from app.schemas.session import (
     SessionSummaryResponse,
     SubmitSessionRequest,
 )
-from app.services.ai_assistant import AssistantReply, generate_assistant_reply
+from app.services.adk_colleagues import (
+    ColleagueReply,
+    generate_colleague_reply,
+    stream_colleague_reply,
+)
+from app.services.ai_assistant import AssistantReply
 from app.services.auth import AuthenticatedUser
+from app.services.colleagues import (
+    MentionRouteResult,
+    get_colleagues_for_track,
+    route_mention,
+)
 from app.services.learning import SKILL_GAP_THRESHOLD
 from app.services.profiles import get_or_create_profile
 from app.services.sandbox_runner import SandboxExecutor, verify_submission
@@ -34,8 +49,9 @@ MAX_MESSAGES = 100
 
 AssistantGenerator = Callable[
     [ScenarioDetail, dict[str, Any], str],
-    Awaitable[AssistantReply],
+    Awaitable[AssistantReply | ColleagueReply],
 ]
+StreamGenerator = Callable[..., AsyncIterator[dict[str, Any]]]
 
 
 def utc_now_iso() -> str:
@@ -397,13 +413,50 @@ def record_session_event(
     return _build_session_detail(updated, scenario)
 
 
-async def ask_session_assistant(
+def get_session_colleagues(
+    client: Any,
+    user: AuthenticatedUser,
+    session_id: str,
+) -> ColleagueRosterResponse:
+    row = _fetch_owned_session_row(client, user, session_id)
+    scenario = get_scenario_by_id(client, str(row["scenario_id"]))
+    colleagues = [
+        ColleagueInfo.model_validate(item)
+        for item in get_colleagues_for_track(scenario.track)
+    ]
+    return ColleagueRosterResponse(track=scenario.track, colleagues=colleagues)
+
+
+def _find_replayed_assistant_message(
+    messages: list[dict[str, Any]],
+    client_message_id: str | None,
+) -> dict[str, Any] | None:
+    if not client_message_id:
+        return None
+    for msg in reversed(messages):
+        if (
+            isinstance(msg, dict)
+            and msg.get("role") == "assistant"
+            and msg.get("reply_to_client_message_id") == client_message_id
+        ):
+            return msg
+    return None
+
+
+def _prepare_assistant_turn(
     client: Any,
     user: AuthenticatedUser,
     session_id: str,
     question: str,
-    assistant_fn: AssistantGenerator = generate_assistant_reply,
-) -> SessionDetailResponse:
+    client_message_id: str | None = None,
+) -> tuple[
+    dict[str, Any],
+    ScenarioDetail,
+    dict[str, Any],
+    str,
+    MentionRouteResult,
+    dict[str, Any] | None,
+]:
     row = _fetch_owned_session_row(client, user, session_id)
     if row["status"] != "ACTIVE":
         raise HTTPException(
@@ -421,39 +474,271 @@ async def ask_session_assistant(
     scenario = get_scenario_by_id(client, str(row["scenario_id"]))
     state = dict(row.get("current_state") or {})
     messages = list(state.get("messages") or [])
-    events = list(state.get("events") or [])
+    route = route_mention(scenario.track, cleaned_question)
+    replayed = _find_replayed_assistant_message(messages, client_message_id)
+    return row, scenario, state, cleaned_question, route, replayed
 
-    messages.append(
-        {
-            "id": str(uuid4()),
-            "sender": user.email or "Candidate",
-            "role": "candidate",
-            "text": cleaned_question,
-            "timestamp": utc_now_iso(),
-        }
-    )
-    events.append(_make_event("assistant_asked", {"length": len(cleaned_question)}))
 
-    reply = await assistant_fn(scenario, state, cleaned_question)
-    messages.append(
-        {
-            "id": str(uuid4()),
-            "sender": "Senior Engineer (AI)",
-            "role": "assistant",
-            "text": reply.text,
-            "model": reply.model,
-            "degraded": reply.degraded,
-            "timestamp": utc_now_iso(),
-        }
-    )
+def _persist_assistant_exchange(
+    client: Any,
+    user: AuthenticatedUser,
+    session_id: str,
+    scenario: ScenarioDetail,
+    state: dict[str, Any],
+    cleaned_question: str,
+    reply_text: str,
+    model: str,
+    degraded: bool,
+    route: MentionRouteResult,
+    client_message_id: str | None = None,
+) -> tuple[SessionDetailResponse, dict[str, Any]]:
+    # Re-fetch latest state before persisting so concurrent draft edits are preserved.
+    latest_row = _fetch_owned_session_row(client, user, session_id)
+    if latest_row["status"] != "ACTIVE":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Session became {latest_row['status']} before AI response finished.",
+        )
+
+    latest_state = dict(latest_row.get("current_state") or state or {})
+    messages = list(latest_state.get("messages") or [])
+    events = list(latest_state.get("events") or [])
+
+    replayed = _find_replayed_assistant_message(messages, client_message_id)
+    if replayed is not None:
+        return _build_session_detail(latest_row, scenario), replayed
+
+    candidate_msg: dict[str, Any] = {
+        "id": str(uuid4()),
+        "sender": user.email or "Candidate",
+        "role": "candidate",
+        "text": cleaned_question,
+        "target_handle": route.colleague.handle,
+        "timestamp": utc_now_iso(),
+    }
+    if client_message_id:
+        candidate_msg["client_message_id"] = client_message_id
+    messages.append(candidate_msg)
     events.append(
-        _make_event("assistant_replied", {"model": reply.model, "degraded": reply.degraded})
+        _make_event(
+            "assistant_asked",
+            {
+                "length": len(cleaned_question),
+                "target_handle": route.colleague.handle,
+                "routing_mode": route.routing_mode,
+            },
+        )
     )
 
-    state["messages"] = messages[-MAX_MESSAGES:]
-    state["events"] = events[-MAX_EVENTS:]
-    updated = _persist_session_update(client, session_id, user.id, {"current_state": state})
-    return _build_session_detail(updated, scenario)
+    assistant_msg: dict[str, Any] = {
+        "id": str(uuid4()),
+        "sender": route.colleague.display_name,
+        "role": "assistant",
+        "agent_handle": route.colleague.handle,
+        "agent_role": route.colleague.role,
+        "routing_mode": route.routing_mode,
+        "unresolved_mentions": list(route.unresolved_mentions),
+        "text": reply_text,
+        "model": model,
+        "degraded": degraded,
+        "timestamp": utc_now_iso(),
+    }
+    if client_message_id:
+        assistant_msg["reply_to_client_message_id"] = client_message_id
+    messages.append(assistant_msg)
+
+    events.append(
+        _make_event(
+            "assistant_replied",
+            {
+                "agent_handle": route.colleague.handle,
+                "routing_mode": route.routing_mode,
+                "model": model,
+                "degraded": degraded,
+            },
+        )
+    )
+
+    latest_state["messages"] = messages[-MAX_MESSAGES:]
+    latest_state["events"] = events[-MAX_EVENTS:]
+    updated = _persist_session_update(client, session_id, user.id, {"current_state": latest_state})
+    return _build_session_detail(updated, scenario), assistant_msg
+
+
+def format_sse_event(event_id: int, event_name: str, data: dict[str, Any]) -> str:
+    return f"id: {event_id}\nevent: {event_name}\ndata: {json.dumps(data)}\n\n"
+
+
+async def ask_session_assistant(
+    client: Any,
+    user: AuthenticatedUser,
+    session_id: str,
+    question: str,
+    client_message_id: str | None = None,
+    assistant_fn: AssistantGenerator | None = None,
+) -> SessionDetailResponse:
+    row, scenario, state, cleaned_question, route, replayed = _prepare_assistant_turn(
+        client,
+        user,
+        session_id,
+        question,
+        client_message_id=client_message_id,
+    )
+    if replayed is not None:
+        return _build_session_detail(row, scenario)
+
+    if assistant_fn is not None:
+        reply = await assistant_fn(scenario, state, cleaned_question)
+        reply_route = getattr(reply, "route", route)
+    else:
+        reply = await generate_colleague_reply(
+            scenario,
+            state,
+            cleaned_question,
+            session_id=session_id,
+            user_id=user.id,
+        )
+        reply_route = reply.route
+
+    detail, _ = _persist_assistant_exchange(
+        client,
+        user,
+        session_id,
+        scenario,
+        state,
+        cleaned_question,
+        reply.text,
+        reply.model,
+        reply.degraded,
+        reply_route,
+        client_message_id=client_message_id,
+    )
+    return detail
+
+
+def create_session_assistant_stream(
+    client: Any,
+    user: AuthenticatedUser,
+    session_id: str,
+    question: str,
+    *,
+    client_message_id: str | None = None,
+    is_disconnected: Callable[[], Awaitable[bool]] | None = None,
+    stream_fn: StreamGenerator = stream_colleague_reply,
+) -> AsyncIterator[str]:
+    row, scenario, state, cleaned_question, route, replayed = _prepare_assistant_turn(
+        client,
+        user,
+        session_id,
+        question,
+        client_message_id=client_message_id,
+    )
+
+    async def event_generator() -> AsyncIterator[str]:
+        seq = 1
+
+        def next_frame(event_name: str, payload: dict[str, Any]) -> str:
+            nonlocal seq
+            frame = format_sse_event(seq, event_name, payload)
+            seq += 1
+            return frame
+
+        try:
+            if replayed is not None:
+                detail = _build_session_detail(row, scenario)
+                yield next_frame(
+                    "meta",
+                    {
+                        "agent_handle": replayed.get("agent_handle", route.colleague.handle),
+                        "sender": replayed.get("sender", route.colleague.display_name),
+                        "role": replayed.get("agent_role", route.colleague.role),
+                        "routing_mode": replayed.get("routing_mode", route.routing_mode),
+                        "unresolved_mentions": replayed.get(
+                            "unresolved_mentions", list(route.unresolved_mentions)
+                        ),
+                        "model": replayed.get("model", ""),
+                        "replayed": True,
+                    },
+                )
+                yield next_frame("delta", {"text": str(replayed.get("text", ""))})
+                yield next_frame(
+                    "done",
+                    {
+                        "session": detail.model_dump(mode="json"),
+                        "message": replayed,
+                        "degraded": bool(replayed.get("degraded", False)),
+                        "replayed": True,
+                    },
+                )
+                return
+
+            async for item in stream_fn(
+                scenario,
+                state,
+                cleaned_question,
+                session_id=session_id,
+                user_id=user.id,
+            ):
+                if is_disconnected is not None and await is_disconnected():
+                    return
+
+                item_type = item.get("type")
+                if item_type == "meta":
+                    item_route: MentionRouteResult = item["route"]
+                    yield next_frame(
+                        "meta",
+                        {
+                            "agent_handle": item_route.colleague.handle,
+                            "sender": item_route.colleague.display_name,
+                            "role": item_route.colleague.role,
+                            "routing_mode": item_route.routing_mode,
+                            "unresolved_mentions": list(item_route.unresolved_mentions),
+                            "model": str(item.get("model", "")),
+                            "replayed": False,
+                        },
+                    )
+                elif item_type == "delta":
+                    text_chunk = str(item.get("text", ""))
+                    if text_chunk:
+                        yield next_frame("delta", {"text": text_chunk})
+                elif item_type == "complete":
+                    final_route: MentionRouteResult = item["route"]
+                    detail, assistant_msg = _persist_assistant_exchange(
+                        client,
+                        user,
+                        session_id,
+                        scenario,
+                        state,
+                        cleaned_question,
+                        str(item["text"]),
+                        str(item["model"]),
+                        bool(item["degraded"]),
+                        final_route,
+                        client_message_id=client_message_id,
+                    )
+                    yield next_frame(
+                        "done",
+                        {
+                            "session": detail.model_dump(mode="json"),
+                            "message": assistant_msg,
+                            "degraded": bool(item["degraded"]),
+                            "replayed": False,
+                        },
+                    )
+        except asyncio.CancelledError:
+            raise
+        except HTTPException as exc:
+            yield next_frame("error", {"detail": str(exc.detail), "recoverable": False})
+        except Exception:
+            yield next_frame(
+                "error",
+                {
+                    "detail": "AI colleague stream interrupted unexpectedly. Please retry.",
+                    "recoverable": True,
+                },
+            )
+
+    return event_generator()
 
 
 def submit_session(

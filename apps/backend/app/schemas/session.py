@@ -34,6 +34,20 @@ class RecordEventRequest(BaseModel):
 
 class AssistantMessageRequest(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
+    client_message_id: str | None = Field(default=None, max_length=80)
+
+
+class ColleagueInfo(BaseModel):
+    handle: str
+    display_name: str
+    role: str
+    specialty: str
+    is_default: bool = False
+
+
+class ColleagueRosterResponse(BaseModel):
+    track: str
+    colleagues: list[ColleagueInfo]
 
 
 class VerificationCheck(BaseModel):

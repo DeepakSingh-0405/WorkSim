@@ -1,10 +1,12 @@
 from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import StreamingResponse
 
 from app.db.supabase import get_supabase_client
 from app.schemas.session import (
     AssistantMessageRequest,
+    ColleagueRosterResponse,
     CreateSessionRequest,
     RecordEventRequest,
     SaveDraftRequest,
@@ -17,7 +19,9 @@ from app.services.auth import AuthenticatedUser, get_current_user
 from app.services.sessions import (
     ask_session_assistant,
     create_or_resume_session,
+    create_session_assistant_stream,
     evaluate_session,
+    get_session_colleagues,
     get_session_detail,
     get_session_scorecard,
     list_user_sessions,
@@ -75,6 +79,15 @@ async def add_session_event(
     return record_session_event(client, user, session_id, payload)
 
 
+@router.get("/{session_id}/colleagues", response_model=ColleagueRosterResponse)
+def list_session_colleagues(
+    session_id: str,
+    user: AuthenticatedUser = Depends(get_current_user),
+    client: Any = Depends(get_supabase_client),
+) -> ColleagueRosterResponse:
+    return get_session_colleagues(client, user, session_id)
+
+
 @router.post("/{session_id}/assistant", response_model=SessionDetailResponse)
 async def ask_assistant(
     session_id: str,
@@ -82,7 +95,40 @@ async def ask_assistant(
     user: AuthenticatedUser = Depends(get_current_user),
     client: Any = Depends(get_supabase_client),
 ) -> SessionDetailResponse:
-    return await ask_session_assistant(client, user, session_id, payload.message)
+    return await ask_session_assistant(
+        client,
+        user,
+        session_id,
+        payload.message,
+        client_message_id=payload.client_message_id,
+    )
+
+
+@router.post("/{session_id}/assistant/stream")
+async def stream_assistant(
+    session_id: str,
+    payload: AssistantMessageRequest,
+    request: Request,
+    user: AuthenticatedUser = Depends(get_current_user),
+    client: Any = Depends(get_supabase_client),
+) -> StreamingResponse:
+    stream = create_session_assistant_stream(
+        client,
+        user,
+        session_id,
+        payload.message,
+        client_message_id=payload.client_message_id,
+        is_disconnected=request.is_disconnected,
+    )
+    return StreamingResponse(
+        stream,
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @router.post("/{session_id}/submit", response_model=SessionDetailResponse)
