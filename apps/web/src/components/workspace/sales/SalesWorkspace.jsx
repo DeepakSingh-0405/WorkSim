@@ -3,13 +3,13 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import {
-  askSessionAssistant,
   evaluateSessionWork,
   getSessionDetail,
   recordSessionEvent,
   saveSessionDraft,
   submitSessionWork,
 } from "../../../lib/api";
+import { useColleagueAssistant } from "../../../lib/useColleagueAssistant";
 import { WorkspaceShell } from "../WorkspaceShell";
 import { WorkspaceTaskPanel } from "../WorkspaceTaskPanel";
 import { SweSlackPanel } from "../swe/SweSlackPanel";
@@ -50,7 +50,6 @@ export function SalesWorkspace({ accessToken, initialSession }) {
   const [isEvaluating, setIsEvaluating] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isSendingMessage, setIsSendingMessage] = useState(false);
-  const [isAskingAssistant, setIsAskingAssistant] = useState(false);
   const [statusBanner, setStatusBanner] = useState("");
   const [errorBanner, setErrorBanner] = useState("");
 
@@ -62,6 +61,31 @@ export function SalesWorkspace({ accessToken, initialSession }) {
   const messages = Array.isArray(session.current_state?.messages) ? session.current_state.messages : [];
   const events = Array.isArray(session.current_state?.events) ? session.current_state.events : [];
   const channelName = codebase.task?.channel || "#deal-apex-enterprise";
+
+  const {
+    colleagues,
+    isAskingAssistant,
+    streamingReply,
+    pendingUserMessage,
+    askAssistant: handleAskAssistant,
+  } = useColleagueAssistant({
+    accessToken,
+    sessionId: session.id,
+    channelName,
+    isReadOnly,
+    setSession,
+    setErrorBanner,
+    setStatusBanner,
+    saveBeforeAsk: async () => {
+      if (isDirty) {
+        await saveSessionDraft(accessToken, session.id, {
+          files: draftFiles,
+          activeFile: "cpq_quote.json",
+        });
+        setIsDirty(false);
+      }
+    },
+  });
 
   const activeFiles =
     isReadOnly && session.current_state?.submitted_files
@@ -175,29 +199,6 @@ export function SalesWorkspace({ accessToken, initialSession }) {
       setErrorBanner(err?.message || "Failed to post message.");
     } finally {
       setIsSendingMessage(false);
-    }
-  }
-
-  async function handleAskAssistant(text) {
-    if (isAskingAssistant || isReadOnly) return;
-    setIsAskingAssistant(true);
-    setErrorBanner("");
-    setStatusBanner("");
-    try {
-      if (isDirty) {
-        await saveSessionDraft(accessToken, session.id, {
-          files: draftFiles,
-          activeFile: "cpq_quote.json",
-        });
-        setIsDirty(false);
-      }
-      const updated = await askSessionAssistant(accessToken, session.id, text);
-      setSession(updated);
-      setStatusBanner(`VP Sales AI colleague replied in ${channelName} (advisory only).`);
-    } catch (err) {
-      setErrorBanner(err?.message || "Failed to reach AI colleague.");
-    } finally {
-      setIsAskingAssistant(false);
     }
   }
 
@@ -442,6 +443,9 @@ export function SalesWorkspace({ accessToken, initialSession }) {
         <SweSlackPanel
           channelName={channelName}
           messages={messages}
+          colleagues={colleagues}
+          streamingReply={streamingReply}
+          pendingUserMessage={pendingUserMessage}
           onSendMessage={handleSendMessage}
           onAskAssistant={handleAskAssistant}
           isSending={isSendingMessage}

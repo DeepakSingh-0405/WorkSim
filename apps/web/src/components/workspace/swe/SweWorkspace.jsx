@@ -3,13 +3,13 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import {
-  askSessionAssistant,
   evaluateSessionWork,
   getSessionDetail,
   recordSessionEvent,
   saveSessionDraft,
   submitSessionWork,
 } from "../../../lib/api";
+import { useColleagueAssistant } from "../../../lib/useColleagueAssistant";
 import { WorkspaceShell } from "../WorkspaceShell";
 import { WorkspaceTaskPanel } from "../WorkspaceTaskPanel";
 import { SweCodeEditor } from "./SweCodeEditor";
@@ -31,7 +31,6 @@ export function SweWorkspace({ accessToken, initialSession }) {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isRunningCommand, setIsRunningCommand] = useState(false);
   const [isSendingMessage, setIsSendingMessage] = useState(false);
-  const [isAskingAssistant, setIsAskingAssistant] = useState(false);
   const [statusBanner, setStatusBanner] = useState("");
   const [errorBanner, setErrorBanner] = useState("");
 
@@ -44,6 +43,28 @@ export function SweWorkspace({ accessToken, initialSession }) {
     : [];
   const events = Array.isArray(session.current_state?.events) ? session.current_state.events : [];
   const channelName = session.scenario?.initial_codebase?.task?.channel || "#incident-checkout";
+
+  const {
+    colleagues,
+    isAskingAssistant,
+    streamingReply,
+    pendingUserMessage,
+    askAssistant: handleAskAssistant,
+  } = useColleagueAssistant({
+    accessToken,
+    sessionId: session.id,
+    channelName,
+    isReadOnly,
+    setSession,
+    setErrorBanner,
+    setStatusBanner,
+    saveBeforeAsk: async () => {
+      if (isDirty) {
+        await saveSessionDraft(accessToken, session.id, { files: draftFiles, activeFile });
+        setIsDirty(false);
+      }
+    },
+  });
 
   function handleChangeFileContent(path, content) {
     setDraftFiles((prev) => ({ ...prev, [path]: content }));
@@ -141,26 +162,6 @@ export function SweWorkspace({ accessToken, initialSession }) {
     }
   }
 
-  async function handleAskAssistant(text) {
-    if (isAskingAssistant || isReadOnly) return;
-    setIsAskingAssistant(true);
-    setErrorBanner("");
-    setStatusBanner("");
-    try {
-      if (isDirty) {
-        await saveSessionDraft(accessToken, session.id, { files: draftFiles, activeFile });
-        setIsDirty(false);
-      }
-      const updated = await askSessionAssistant(accessToken, session.id, text);
-      setSession(updated);
-      setStatusBanner("AI colleague replied in #incident-checkout (advisory only).");
-    } catch (err) {
-      setErrorBanner(err?.message || "Failed to reach AI colleague.");
-    } finally {
-      setIsAskingAssistant(false);
-    }
-  }
-
   async function handleSubmitWork() {
     if (isSubmitting || isReadOnly) return;
     setIsSubmitting(true);
@@ -242,6 +243,9 @@ export function SweWorkspace({ accessToken, initialSession }) {
         <SweSlackPanel
           channelName={channelName}
           messages={messages}
+          colleagues={colleagues}
+          streamingReply={streamingReply}
+          pendingUserMessage={pendingUserMessage}
           onSendMessage={handleSendMessage}
           onAskAssistant={handleAskAssistant}
           isSending={isSendingMessage}
