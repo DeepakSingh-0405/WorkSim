@@ -14,6 +14,10 @@ export function ScorecardView({ userEmail, session, scorecard }) {
   const verification = scorecard.verification || {};
   const checks = Array.isArray(verification.checks) ? verification.checks : [];
   const overallScore = Number(scorecard.overall_score || 0);
+  const events = Array.isArray(session?.current_state?.events) ? session.current_state.events : [];
+  const evalEvent = [...events].reverse().find((e) => e?.type === "session_evaluated");
+  const workflowThreadId = evalEvent?.payload?.workflow_thread_id || "";
+  const feedbackSource = evalEvent?.payload?.feedback_source || "";
 
   return (
     <AppShell userEmail={userEmail} activeTrack={trackId}>
@@ -26,9 +30,11 @@ export function ScorecardView({ userEmail, session, scorecard }) {
             <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
               Overall Score: {overallScore.toFixed(1)} / 100
             </h1>
-            <p className="text-xs text-[var(--text-muted)]">
+            <p suppressHydrationWarning className="text-xs text-[var(--text-muted)]">
               Session ID: {session.id} · Evaluated{" "}
               {scorecard.created_at ? new Date(scorecard.created_at).toLocaleString() : ""}
+              {workflowThreadId ? ` · Workflow: ${workflowThreadId}` : ""}
+              {feedbackSource ? ` (${feedbackSource})` : ""}
             </p>
           </div>
 

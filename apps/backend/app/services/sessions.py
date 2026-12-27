@@ -19,6 +19,7 @@ from app.schemas.session import (
     SessionStatus,
     SessionSummaryResponse,
     SubmitSessionRequest,
+    WorkflowStatusResponse,
 )
 from app.services.adk_colleagues import (
     ColleagueReply,
@@ -42,6 +43,11 @@ from app.services.scoring import (
     generate_evidence_feedback,
 )
 from app.services.terminal_sim import simulate_terminal_command
+from app.services.workflows import (
+    SandboxInfraError,
+    get_evaluation_workflow_status,
+    run_evaluation_workflow,
+)
 
 MAX_EVENTS = 200
 MAX_TERMINAL_HISTORY = 50
@@ -817,6 +823,16 @@ def get_session_scorecard(
     )
 
 
+async def get_session_workflow_status(
+    client: Any,
+    user: AuthenticatedUser,
+    session_id: str,
+) -> WorkflowStatusResponse:
+    _fetch_owned_session_row(client, user, session_id)
+    summary = await get_evaluation_workflow_status(client, session_id)
+    return WorkflowStatusResponse.model_validate(summary)
+
+
 def _select_remediation_resources(
     client: Any,
     track: str,
@@ -913,13 +929,6 @@ async def evaluate_session(
             detail="No submitted files found for evaluation.",
         )
 
-    verification = await verify_submission(scenario, submitted_files, executor=executor)
-    if verification.status == "INFRA_ERROR":
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=verification.stderr or "Authoritative execution sandbox is unavailable.",
-        )
-
     submitted_at = row.get("submitted_at") or utc_now_iso()
     elapsed_seconds, _, _, _ = _compute_runtime_metrics(
         row["started_at"],
@@ -929,46 +938,54 @@ async def evaluate_session(
     events = list(state.get("events") or [])
     messages = list(state.get("messages") or [])
 
-    dimension_scores = compute_track_dimension_scores(
-        scenario=scenario,
-        submitted_files=submitted_files,
-        verification=verification,
-        events=events,
-        messages=messages,
-        elapsed_seconds=elapsed_seconds,
-    )
-    overall_score = compute_weighted_overall_score(
-        dimension_scores,
-        scenario.rubric_weights,
-    )
-    feedback = await generate_evidence_feedback(
-        scenario=scenario,
-        dimension_scores=dimension_scores,
-        overall_score=overall_score,
-        verification=verification,
-        events=events,
-        messages=messages,
-        elapsed_seconds=elapsed_seconds,
-    )
-    remediation_ids = _select_remediation_resources(
-        client,
-        scenario.track,
-        dimension_scores,
-    )
+    try:
+        workflow_result = await run_evaluation_workflow(
+            client,
+            session_id=session_id,
+            user_id=user.id,
+            scenario=scenario,
+            submitted_files=submitted_files,
+            events=events,
+            messages=messages,
+            elapsed_seconds=elapsed_seconds,
+            executor=executor,
+            verifier_fn=verify_submission,
+        )
+    except SandboxInfraError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc) or "Authoritative execution sandbox is unavailable.",
+        ) from exc
 
-    verification_dict = verification.model_dump()
+    verification_dict = dict(workflow_result["verification"])
+    dimension_scores = {
+        k: float(v) for k, v in (workflow_result.get("dimension_scores") or {}).items()
+    }
+    overall_score = float(workflow_result["overall_score"])
+    feedback = str(workflow_result["qualitative_feedback"])
+    remediation_ids = [str(r) for r in (workflow_result.get("remediation_resource_ids") or [])]
+
     state["verification"] = verification_dict
     events.append(
         _make_event(
             "verification_completed",
             {
-                "status": verification.status,
-                "passed_count": verification.passed_count,
-                "total_count": verification.total_count,
+                "status": verification_dict.get("status"),
+                "passed_count": verification_dict.get("passed_count"),
+                "total_count": verification_dict.get("total_count"),
             },
         )
     )
-    events.append(_make_event("session_evaluated", {"overall_score": overall_score}))
+    events.append(
+        _make_event(
+            "session_evaluated",
+            {
+                "overall_score": overall_score,
+                "workflow_thread_id": f"eval:{session_id}",
+                "feedback_source": workflow_result.get("feedback_source", ""),
+            },
+        )
+    )
     state["events"] = events[-MAX_EVENTS:]
 
     inserted = (

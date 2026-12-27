@@ -364,6 +364,13 @@ export function getSessionScorecard(accessToken, sessionId, { signal } = {}) {
   });
 }
 
+export function getSessionWorkflowStatus(accessToken, sessionId, { signal } = {}) {
+  return apiFetch(`/api/sessions/${encodeURIComponent(sessionId)}/workflow`, {
+    accessToken,
+    signal,
+  });
+}
+
 export function getLearningHub(accessToken, trackId, { signal } = {}) {
   return apiFetch(`/api/learn/${encodeURIComponent(trackId)}`, {
     accessToken,

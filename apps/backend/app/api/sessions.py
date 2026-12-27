@@ -14,6 +14,7 @@ from app.schemas.session import (
     SessionDetailResponse,
     SessionSummaryResponse,
     SubmitSessionRequest,
+    WorkflowStatusResponse,
 )
 from app.services.auth import AuthenticatedUser, get_current_user
 from app.services.sessions import (
@@ -24,6 +25,7 @@ from app.services.sessions import (
     get_session_colleagues,
     get_session_detail,
     get_session_scorecard,
+    get_session_workflow_status,
     list_user_sessions,
     record_session_event,
     save_session_draft,
@@ -157,3 +159,12 @@ async def read_scorecard(
     client: Any = Depends(get_supabase_client),
 ) -> ScorecardResponse:
     return get_session_scorecard(client, user, session_id)
+
+
+@router.get("/{session_id}/workflow", response_model=WorkflowStatusResponse)
+async def read_session_workflow_status(
+    session_id: str,
+    user: AuthenticatedUser = Depends(get_current_user),
+    client: Any = Depends(get_supabase_client),
+) -> WorkflowStatusResponse:
+    return await get_session_workflow_status(client, user, session_id)

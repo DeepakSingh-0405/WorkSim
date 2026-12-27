@@ -50,6 +50,14 @@ class ColleagueRosterResponse(BaseModel):
     colleagues: list[ColleagueInfo]
 
 
+class WorkflowStatusResponse(BaseModel):
+    thread_id: str
+    checkpoint_count: int = 0
+    latest_checkpoint_id: str | None = None
+    completed_steps: list[str] = Field(default_factory=list)
+    feedback_source: str = ""
+
+
 class VerificationCheck(BaseModel):
     name: str
     passed: bool
