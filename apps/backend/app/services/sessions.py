@@ -211,6 +211,11 @@ def create_or_resume_session(
 ) -> SessionDetailResponse:
     get_or_create_profile(client, user)
     scenario = get_scenario_by_id(client, scenario_id)
+    if scenario.status != "PUBLISHED":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Scenario status is '{scenario.status}'. Only PUBLISHED scenarios passed through audit can be started.",
+        )
 
     existing_res = (
         client.table("simulation_sessions")

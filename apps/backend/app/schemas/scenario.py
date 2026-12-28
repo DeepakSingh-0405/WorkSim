@@ -5,6 +5,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.schemas.profile import TrackId
 
 Difficulty = Literal["beginner", "intermediate", "advanced"]
+ScenarioStatus = Literal["DRAFT", "AUDITING", "READY", "PUBLISHED", "REJECTED"]
+ScenarioSource = Literal["curated", "ai_generated"]
 
 
 class ScenarioFile(BaseModel):
@@ -70,8 +72,88 @@ class ScenarioSummary(BaseModel):
     sla_seconds: int
     burn_rate_per_min: float
     rubric_weights: dict[str, int | float]
+    status: ScenarioStatus = "PUBLISHED"
+    source: ScenarioSource = "curated"
+    tech_stack: str = ""
+    topic: str = ""
 
 
 class ScenarioDetail(ScenarioSummary):
+    initial_codebase: dict[str, Any] = Field(default_factory=dict)
+    initial_logs: list[dict[str, Any]] = Field(default_factory=list)
+    created_by: str | None = None
+    audit_report: dict[str, Any] = Field(default_factory=dict)
+    verification_config: dict[str, Any] = Field(default_factory=dict)
+
+
+STUDIO_TRACK_STACK_OPTIONS: dict[str, tuple[str, ...]] = {
+    "swe": (
+        "Python 3.13 (Backend Services)",
+        "Python 3.13 (Auth & HMAC Security)",
+        "Python 3.13 (Rate Limiting & Workers)",
+    ),
+    "ml": (
+        "Python, XGBoost, Feature Store",
+        "Python, scikit-learn, Drift Monitor",
+        "PyTorch, Feast, Canary Rollout",
+    ),
+    "pm": (
+        "SQL, DuckDB Analytics, B2B SaaS",
+        "Product Analytics, RICE Kanban, PRDs",
+    ),
+    "sales": (
+        "B2B SaaS CPQ, MEDDIC CRM, InfoSec Review",
+        "Enterprise Renewal, CPQ Margin Guardrails",
+    ),
+    "devops": (
+        "Kubernetes, Terraform, Prometheus",
+        "Kubernetes, Grafana PromQL, Runbooks",
+        "Docker, CI Rollback, Incident Postmortem",
+    ),
+    "fde": (
+        "Python 3.13, Webhooks, HMAC-SHA256",
+        "Python 3.13, Legacy API Adapter",
+    ),
+}
+
+STUDIO_TRACK_TOPIC_OPTIONS: dict[str, tuple[str, ...]] = {
+    "swe": ("authentication", "rate limiting", "services", "idempotency"),
+    "ml": ("feature calibration drift", "ranking latency", "threshold tuning"),
+    "pm": ("onboarding activation drop", "checkout funnel", "enterprise permissions"),
+    "sales": ("SOC2 security objection", "margin-safe discount", "multi-year renewal"),
+    "devops": ("pod OOMKill recovery", "Terraform lock outage", "database pool saturation"),
+    "fde": ("HMAC rotation adapter", "legacy payload normalization", "bank webhook cutover"),
+}
+
+
+class ScenarioStudioGenerateRequest(BaseModel):
+    track: TrackId
+    difficulty: Difficulty = "intermediate"
+    tech_stack: str = Field(default="", max_length=120)
+    topic: str = Field(default="", max_length=160)
+
+    @model_validator(mode="after")
+    def validate_supported_options(self) -> "ScenarioStudioGenerateRequest":
+        self.tech_stack = self.tech_stack.strip()
+        self.topic = self.topic.strip()
+        allowed_stacks = STUDIO_TRACK_STACK_OPTIONS[self.track]
+        if self.tech_stack and self.tech_stack not in allowed_stacks:
+            raise ValueError(
+                f"Tech stack '{self.tech_stack}' is not supported for track '{self.track}'. "
+                f"Choose one of: {', '.join(allowed_stacks)}"
+            )
+        allowed_topics = STUDIO_TRACK_TOPIC_OPTIONS[self.track]
+        if self.topic and self.topic not in allowed_topics:
+            raise ValueError(
+                f"Topic '{self.topic}' is not supported for track '{self.track}'. "
+                f"Choose one of: {', '.join(allowed_topics)}"
+            )
+        return self
+
+
+class ScenarioStudioRecord(ScenarioSummary):
+    created_by: str | None = None
+    created_at: str | None = None
+    audit_report: dict[str, Any] = Field(default_factory=dict)
     initial_codebase: dict[str, Any] = Field(default_factory=dict)
     initial_logs: list[dict[str, Any]] = Field(default_factory=list)

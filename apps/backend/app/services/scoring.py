@@ -518,6 +518,61 @@ def compute_fde_dimension_scores(
     }
 
 
+def compute_dynamic_dimension_scores(
+    scenario: ScenarioDetail,
+    submitted_files: dict[str, str],
+    verification: VerificationResult,
+    events: list[dict[str, Any]],
+    messages: list[dict[str, Any]],
+    elapsed_seconds: int,
+) -> dict[str, float]:
+    """Deterministically score dynamically audited Scenario Studio simulations across any track."""
+    vcfg = getattr(scenario, "verification_config", None) or {}
+    dims = list((scenario.rubric_weights or {}).keys())
+    event_types = {str(e.get("type", "")) for e in events}
+    total_checks = max(1, int(verification.total_count or len(verification.checks) or 1))
+    pass_ratio = float(verification.passed_count) / float(total_checks)
+    code_changed = _has_code_change(submitted_files, scenario)
+
+    comm_keywords = tuple(str(k) for k in (vcfg.get("comm_keywords") or ())) or DEFAULT_SWE_SCORING_PROFILE.comm_keywords
+    design_keywords = tuple(str(k) for k in (vcfg.get("design_keywords") or ())) or DEFAULT_SWE_SCORING_PROFILE.design_keywords
+    comm_score = _score_channel_communication(messages, comm_keywords)
+
+    candidate_text = " ".join(
+        str(m.get("text", "")).lower() for m in messages if m.get("role") == "candidate"
+    ) + " " + " ".join(str(v).lower() for v in submitted_files.values())
+    kw_hits = sum(1 for kw in design_keywords if kw in candidate_text)
+
+    sla_seconds = max(1, int(scenario.sla_seconds))
+    if verification.passed:
+        pacing_score = 100.0 if elapsed_seconds <= sla_seconds else 65.0
+    elif pass_ratio > 0:
+        pacing_score = round(45.0 * pass_ratio, 2)
+    else:
+        pacing_score = 0.0
+
+    activity_bonus = 20.0 if ("log_inspected" in event_types or "artifact_inspected" in event_types or "terminal_command_run" in event_types) else 0.0
+
+    scores: dict[str, float] = {}
+    for idx, dim in enumerate(dims):
+        lower_dim = dim.lower()
+        if any(k in lower_dim for k in ("communication", "alignment", "relationship")):
+            scores[dim] = min(100.0, round(comm_score, 2))
+        elif any(k in lower_dim for k in ("priorit", "post-mortem", "closing", "readiness", "management")):
+            val = pacing_score * 0.6 + pass_ratio * 25.0 + activity_bonus
+            scores[dim] = min(100.0, round(val, 2))
+        elif idx == 0:
+            val = pass_ratio * 85.0 + (15.0 if code_changed else 0.0)
+            scores[dim] = min(100.0, round(val, 2))
+        elif idx == 1:
+            val = pass_ratio * 75.0 + (15.0 if code_changed else 0.0) + (10.0 if "terminal_command_run" in event_types or "artifact_inspected" in event_types else 0.0)
+            scores[dim] = min(100.0, round(val, 2))
+        else:
+            val = pass_ratio * 60.0 + min(25.0, kw_hits * 8.0) + activity_bonus
+            scores[dim] = min(100.0, round(val, 2))
+    return scores
+
+
 def compute_track_dimension_scores(
     scenario: ScenarioDetail,
     submitted_files: dict[str, str],
@@ -526,6 +581,16 @@ def compute_track_dimension_scores(
     messages: list[dict[str, Any]],
     elapsed_seconds: int,
 ) -> dict[str, float]:
+    vcfg = getattr(scenario, "verification_config", None) or {}
+    if isinstance(vcfg, dict) and vcfg.get("kind"):
+        return compute_dynamic_dimension_scores(
+            scenario=scenario,
+            submitted_files=submitted_files,
+            verification=verification,
+            events=events,
+            messages=messages,
+            elapsed_seconds=elapsed_seconds,
+        )
     if scenario.track == "ml":
         return compute_ml_dimension_scores(
             scenario=scenario,

@@ -15,10 +15,13 @@ MAX_OUTPUT_CHARS = 4000
 _UNITTEST_JSON_FOOTER = """
 
 if __name__ == "__main__":
-    suite = unittest.defaultTestLoader.loadTestsFromTestCase(VerificationTests)
+    import json as _worksim_json
+    import unittest as _worksim_unittest
+
+    suite = _worksim_unittest.defaultTestLoader.loadTestsFromTestCase(VerificationTests)
     checks = []
     for test in suite:
-        result = unittest.TestResult()
+        result = _worksim_unittest.TestResult()
         test.run(result)
         passed = result.wasSuccessful()
         detail = ""
@@ -31,7 +34,7 @@ if __name__ == "__main__":
             "passed": passed,
             "detail": detail,
         })
-    print("__WORKSIM_JSON__" + json.dumps({"checks": checks}))
+    print("__WORKSIM_JSON__" + _worksim_json.dumps({"checks": checks}))
 """
 
 # Deterministic authoritative test harnesses run inside isolated sandboxes (stdlib unittest only, no network).
@@ -649,6 +652,52 @@ def _verify_pm_submission(submitted_files: dict[str, str]) -> VerificationResult
     )
 
 
+def _evaluate_sales_cpq_margin(
+    quote: dict[str, Any],
+    scenario: ScenarioDetail | None,
+) -> tuple[bool, float, dict[str, Any]]:
+    catalog = (scenario.initial_codebase.get("cpq_catalog") if scenario else None) or {}
+    list_seat = float(catalog.get("list_seat_annual_usd", 1020.0))
+    cost_seat = float(catalog.get("cost_per_seat_annual_usd", 190.0))
+    min_seats = int(catalog.get("min_seats", 120))
+    max_discount = float(catalog.get("max_discount_pct", 15.0))
+    min_margin = float(catalog.get("min_gross_margin_pct", 72.0))
+    soc2_price = float(catalog.get("soc2_package_annual_usd", 6000.0))
+    soc2_cost = float(catalog.get("soc2_package_cost_usd", 1200.0))
+    impl_price = float(catalog.get("implementation_fee_usd", 8000.0))
+    impl_cost = float(catalog.get("implementation_cost_usd", 3500.0))
+
+    try:
+        seats = int(quote.get("seats", 0))
+        term_months = int(quote.get("term_months", 0))
+        discount_pct = float(quote.get("discount_pct", 100.0))
+    except (TypeError, ValueError):
+        seats, term_months, discount_pct = 0, 0, 100.0
+
+    include_soc2 = quote.get("include_soc2_package") is True
+    include_impl = quote.get("include_implementation") is True
+
+    seat_rev = seats * list_seat * max(0.0, 1.0 - discount_pct / 100.0)
+    total_rev = seat_rev + (soc2_price if include_soc2 else 0.0) + (impl_price if include_impl else 0.0)
+    total_cost = seats * cost_seat + (soc2_cost if include_soc2 else 0.0) + (impl_cost if include_impl else 0.0)
+    gross_margin_pct = ((total_rev - total_cost) / total_rev) * 100.0 if total_rev > 0 else 0.0
+
+    cpq_ok = (
+        seats >= min_seats
+        and term_months >= 12
+        and 0.0 <= discount_pct <= max_discount
+        and gross_margin_pct >= min_margin
+        and include_soc2
+    )
+    return cpq_ok, gross_margin_pct, {
+        "min_seats": min_seats,
+        "max_discount": max_discount,
+        "min_margin": min_margin,
+        "seats": seats,
+        "discount_pct": discount_pct,
+    }
+
+
 def _verify_sales_submission(
     submitted_files: dict[str, str],
     scenario: ScenarioDetail | None = None,
@@ -684,39 +733,12 @@ def _verify_sales_submission(
             runner="sales-deterministic",
         )
 
-    catalog = (scenario.initial_codebase.get("cpq_catalog") if scenario else None) or {}
-    list_seat = float(catalog.get("list_seat_annual_usd", 1020.0))
-    cost_seat = float(catalog.get("cost_per_seat_annual_usd", 190.0))
-    min_seats = int(catalog.get("min_seats", 120))
-    max_discount = float(catalog.get("max_discount_pct", 15.0))
-    min_margin = float(catalog.get("min_gross_margin_pct", 72.0))
-    soc2_price = float(catalog.get("soc2_package_annual_usd", 6000.0))
-    soc2_cost = float(catalog.get("soc2_package_cost_usd", 1200.0))
-    impl_price = float(catalog.get("implementation_fee_usd", 8000.0))
-    impl_cost = float(catalog.get("implementation_cost_usd", 3500.0))
-
-    try:
-        seats = int(quote.get("seats", 0))
-        term_months = int(quote.get("term_months", 0))
-        discount_pct = float(quote.get("discount_pct", 100.0))
-    except (TypeError, ValueError):
-        seats, term_months, discount_pct = 0, 0, 100.0
-
-    include_soc2 = quote.get("include_soc2_package") is True
-    include_impl = quote.get("include_implementation") is True
-
-    seat_rev = seats * list_seat * max(0.0, 1.0 - discount_pct / 100.0)
-    total_rev = seat_rev + (soc2_price if include_soc2 else 0.0) + (impl_price if include_impl else 0.0)
-    total_cost = seats * cost_seat + (soc2_cost if include_soc2 else 0.0) + (impl_cost if include_impl else 0.0)
-    gross_margin_pct = ((total_rev - total_cost) / total_rev) * 100.0 if total_rev > 0 else 0.0
-
-    cpq_ok = (
-        seats >= min_seats
-        and term_months >= 12
-        and 0.0 <= discount_pct <= max_discount
-        and gross_margin_pct >= min_margin
-        and include_soc2
-    )
+    cpq_ok, gross_margin_pct, cpq_bounds = _evaluate_sales_cpq_margin(quote, scenario)
+    min_seats = cpq_bounds["min_seats"]
+    max_discount = cpq_bounds["max_discount"]
+    min_margin = cpq_bounds["min_margin"]
+    seats = cpq_bounds["seats"]
+    discount_pct = cpq_bounds["discount_pct"]
     checks.append(
         VerificationCheck(
             name="check_cpq_pricing_and_margin",
@@ -931,11 +953,193 @@ def _verify_devops_submission(submitted_files: dict[str, str]) -> VerificationRe
     )
 
 
+def _verify_dynamic_artifact_rules(
+    submitted_files: dict[str, str],
+    scenario: ScenarioDetail,
+) -> VerificationResult:
+    cfg = scenario.verification_config or {}
+    runner_name = str(cfg.get("runner") or f"{scenario.track}-deterministic")
+    rule_specs = cfg.get("checks") if isinstance(cfg.get("checks"), list) else []
+    parsed_cache: dict[str, dict[str, Any] | None] = {}
+    checks: list[VerificationCheck] = []
+
+    def get_json(fname: str) -> dict[str, Any] | None:
+        if fname not in parsed_cache:
+            parsed, _ = _parse_json_artifact(str(submitted_files.get(fname) or ""))
+            parsed_cache[fname] = parsed
+        return parsed_cache[fname]
+
+    for rule in rule_specs:
+        if not isinstance(rule, dict):
+            continue
+        name = str(rule.get("name") or "check_rule")
+        kind = str(rule.get("kind") or "")
+        fname = str(rule.get("file") or "")
+        path = str(rule.get("path") or "")
+
+        if kind == "json_pair":
+            files = [str(f) for f in (rule.get("files") or [])]
+            passed = bool(files) and all(get_json(f) is not None for f in files)
+            checks.append(
+                VerificationCheck(
+                    name=name,
+                    passed=passed,
+                    detail="" if passed else f"Ensure valid JSON in: {', '.join(files)}",
+                )
+            )
+        elif kind == "field_equals":
+            obj = get_json(fname)
+            val = obj.get(path) if obj else None
+            passed = val == rule.get("expected")
+            checks.append(
+                VerificationCheck(
+                    name=name,
+                    passed=passed,
+                    detail="" if passed else f"Set {fname} '{path}' to '{rule.get('expected')}'.",
+                )
+            )
+        elif kind == "field_true":
+            obj = get_json(fname)
+            passed = bool(obj and obj.get(path) is True)
+            checks.append(
+                VerificationCheck(
+                    name=name,
+                    passed=passed,
+                    detail="" if passed else f"Set {fname} '{path}' to true.",
+                )
+            )
+        elif kind == "field_range":
+            obj = get_json(fname)
+            try:
+                num = float(obj.get(path)) if obj and obj.get(path) is not None else None
+            except (TypeError, ValueError):
+                num = None
+            min_v = float(rule.get("min_val", 0))
+            max_v = float(rule.get("max_val", 100))
+            passed = num is not None and min_v <= num <= max_v
+            checks.append(
+                VerificationCheck(
+                    name=name,
+                    passed=passed,
+                    detail="" if passed else f"Set {fname} '{path}' between {min_v} and {max_v}.",
+                )
+            )
+        elif kind == "field_min_len":
+            obj = get_json(fname)
+            val = obj.get(path) if obj else None
+            min_len = int(rule.get("min_len", 1))
+            if isinstance(val, list):
+                passed = len(val) >= min_len
+            elif isinstance(val, str):
+                passed = len(val.strip()) >= min_len
+            else:
+                passed = False
+            checks.append(
+                VerificationCheck(
+                    name=name,
+                    passed=passed,
+                    detail="" if passed else f"Populate {fname} '{path}' (minimum {min_len}).",
+                )
+            )
+        elif kind == "field_contains_any":
+            obj = get_json(fname)
+            val = str(obj.get(path) or "").lower() if obj else ""
+            tokens = [str(t).lower() for t in (rule.get("tokens") or [])]
+            passed = bool(tokens) and any(t in val for t in tokens)
+            checks.append(
+                VerificationCheck(
+                    name=name,
+                    passed=passed,
+                    detail="" if passed else f"Include one of {tokens} in {fname} '{path}'.",
+                )
+            )
+        elif kind == "text_contains_any":
+            raw_text = str(submitted_files.get(fname) or "").strip()
+            min_len = int(rule.get("min_len", 20))
+            tokens = [str(t).lower() for t in (rule.get("tokens") or [])]
+            passed = len(raw_text) >= min_len and (not tokens or any(t in raw_text.lower() for t in tokens))
+            checks.append(
+                VerificationCheck(
+                    name=name,
+                    passed=passed,
+                    detail="" if passed else f"Update {fname} (>= {min_len} chars).",
+                )
+            )
+        elif kind == "pm_now_includes":
+            obj = get_json(fname)
+            columns = obj.get("columns") if isinstance(obj, dict) and isinstance(obj.get("columns"), dict) else {}
+            now_items = [str(x) for x in (columns.get("now") or [])] if isinstance(columns.get("now"), list) else []
+            fw = str(obj.get("prioritization_framework") or "").lower() if obj else ""
+            req_item = str(rule.get("required_item") or "")
+            max_now = int(rule.get("max_now", 2))
+            passed = "rice" in fw and 1 <= len(now_items) <= max_now and req_item in now_items
+            checks.append(
+                VerificationCheck(
+                    name=name,
+                    passed=passed,
+                    detail="" if passed else f"Use RICE and include '{req_item}' in Now (max {max_now}).",
+                )
+            )
+        elif kind == "cpq_margin_guard":
+            obj = get_json(fname)
+            if obj is None:
+                checks.append(VerificationCheck(name=name, passed=False, detail=f"Invalid JSON in {fname}."))
+            else:
+                cpq_ok, margin, _bounds = _evaluate_sales_cpq_margin(obj, scenario)
+                checks.append(
+                    VerificationCheck(
+                        name=name,
+                        passed=cpq_ok,
+                        detail="" if cpq_ok else f"Quote failed CPQ margin/discount/SOC2 rules (margin={margin:.1f}%).",
+                    )
+                )
+
+    passed_count = sum(1 for c in checks if c.passed)
+    all_passed = bool(checks) and passed_count == len(checks)
+    return VerificationResult(
+        status="PASSED" if all_passed else "FAILED",
+        passed=all_passed,
+        passed_count=passed_count,
+        total_count=len(checks),
+        checks=checks,
+        runner=runner_name,
+    )
+
+
 async def verify_submission(
     scenario: ScenarioDetail,
     submitted_files: dict[str, str],
     executor: SandboxExecutor | None = None,
 ) -> VerificationResult:
+    vcfg = getattr(scenario, "verification_config", None) or {}
+    if isinstance(vcfg, dict) and vcfg.get("kind") == "structured_artifact_rules":
+        if not submitted_files:
+            return VerificationResult(
+                status="FAILED",
+                passed=False,
+                stderr=f"Missing {scenario.track} submission artifacts.",
+                runner=str(vcfg.get("runner") or f"{scenario.track}-deterministic"),
+            )
+        if executor is not None:
+            return await executor(submitted_files)
+        return _verify_dynamic_artifact_rules(submitted_files, scenario)
+
+    if isinstance(vcfg, dict) and vcfg.get("kind") == "python_unittest":
+        req_file = str(vcfg.get("required_file") or "")
+        script = str(vcfg.get("verification_script") or "")
+        if not submitted_files or (req_file and req_file not in submitted_files):
+            return VerificationResult(
+                status="FAILED",
+                passed=False,
+                stderr=f"Missing required submission file '{req_file}'.",
+                runner="vercel-sandbox",
+            )
+        if executor is not None:
+            return await executor(submitted_files)
+        return await run_in_vercel_sandbox(
+            submitted_files,
+            verification_script=script,
+        )
     if scenario.track == "ml":
         if not submitted_files:
             return VerificationResult(

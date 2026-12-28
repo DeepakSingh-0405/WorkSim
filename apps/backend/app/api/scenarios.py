@@ -6,8 +6,18 @@ from pydantic import BaseModel, Field
 
 from app.db.supabase import get_supabase_client
 from app.schemas.profile import TrackId
-from app.schemas.scenario import ScenarioDetail, ScenarioSummary
+from app.schemas.scenario import (
+    ScenarioDetail,
+    ScenarioStudioGenerateRequest,
+    ScenarioStudioRecord,
+    ScenarioSummary,
+)
 from app.services.auth import AuthenticatedUser, get_current_user
+from app.services.scenario_studio import (
+    generate_and_audit_studio_scenario,
+    list_my_studio_scenarios,
+    publish_studio_scenario,
+)
 from app.services.scenarios import get_scenario_by_id, list_scenarios
 from app.services.workflow_contracts import GeneratedScenarioContract
 from app.services.workflows import run_scenario_generation_workflow
@@ -28,6 +38,39 @@ async def get_scenarios(
     client: Any = Depends(get_supabase_client),
 ) -> list[ScenarioSummary]:
     return list_scenarios(client, track=track)
+
+
+@router.get("/studio", response_model=list[ScenarioStudioRecord])
+async def get_my_studio_scenarios(
+    user: AuthenticatedUser = Depends(get_current_user),
+    client: Any = Depends(get_supabase_client),
+) -> list[ScenarioStudioRecord]:
+    return list_my_studio_scenarios(client, user)
+
+
+@router.post("/studio/generate", response_model=ScenarioStudioRecord)
+async def generate_studio_scenario(
+    payload: ScenarioStudioGenerateRequest,
+    user: AuthenticatedUser = Depends(get_current_user),
+    client: Any = Depends(get_supabase_client),
+) -> ScenarioStudioRecord:
+    return await generate_and_audit_studio_scenario(
+        client,
+        user,
+        track=payload.track,
+        difficulty=payload.difficulty,
+        tech_stack=payload.tech_stack,
+        topic=payload.topic,
+    )
+
+
+@router.post("/studio/{scenario_id}/publish", response_model=ScenarioStudioRecord)
+async def publish_audited_scenario(
+    scenario_id: str,
+    user: AuthenticatedUser = Depends(get_current_user),
+    client: Any = Depends(get_supabase_client),
+) -> ScenarioStudioRecord:
+    return publish_studio_scenario(client, user, scenario_id)
 
 
 @router.post("/draft", response_model=GeneratedScenarioContract)

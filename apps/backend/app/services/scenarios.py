@@ -12,13 +12,15 @@ def validate_scenario_payload(payload: dict[str, Any]) -> ScenarioConfigCreate:
 
 def list_scenarios(client: Any, track: TrackId | None = None) -> list[ScenarioSummary]:
     query = client.table("scenarios").select(
-        "id, track, title, difficulty, summary, sla_seconds, burn_rate_per_min, rubric_weights"
+        "id, track, title, difficulty, summary, sla_seconds, burn_rate_per_min, rubric_weights, "
+        "status, source, tech_stack, topic"
     )
     if track is not None:
         query = query.eq("track", track)
     response = query.order("created_at").execute()
     rows = getattr(response, "data", None) or []
-    return [ScenarioSummary.model_validate(row) for row in rows]
+    published = [row for row in rows if row.get("status", "PUBLISHED") == "PUBLISHED"]
+    return [ScenarioSummary.model_validate(row) for row in published]
 
 
 def get_scenario_by_id(client: Any, scenario_id: str) -> ScenarioDetail:
@@ -26,7 +28,8 @@ def get_scenario_by_id(client: Any, scenario_id: str) -> ScenarioDetail:
         client.table("scenarios")
         .select(
             "id, track, title, difficulty, summary, initial_codebase, initial_logs, "
-            "sla_seconds, burn_rate_per_min, rubric_weights"
+            "sla_seconds, burn_rate_per_min, rubric_weights, "
+            "status, source, created_by, tech_stack, topic, audit_report, verification_config"
         )
         .eq("id", scenario_id)
         .maybe_single()

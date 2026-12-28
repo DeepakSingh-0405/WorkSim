@@ -155,6 +155,8 @@ async def run_structured_contract(
     user_prompt: str,
     fallback_factory: Callable[[], ContractT] | None = None,
     agent_runner: Callable[[type[ContractT], str, str, str], Any] | None = None,
+    timeout_seconds: float | None = None,
+    preferred_models: tuple[str, ...] | None = None,
 ) -> tuple[ContractT, str]:
     """Execute a PydanticAI structured-output call across Gemini fallback models.
 
@@ -168,8 +170,10 @@ async def run_structured_contract(
             return contract_cls.model_validate(fallback_factory()), "deterministic-fallback"
         raise ValueError("AI provider is not configured (GEMINI_API_KEY missing).")
 
+    candidates = list(preferred_models) if preferred_models else _candidate_google_models()
+    call_timeout = float(timeout_seconds) if timeout_seconds is not None else settings.ai_timeout_seconds
     last_error: Exception | None = None
-    for model_name in _candidate_google_models():
+    for model_name in candidates:
         try:
             if agent_runner is not None:
                 raw_output = await agent_runner(contract_cls, model_name, instructions, user_prompt)
@@ -187,7 +191,7 @@ async def run_structured_contract(
                 )
                 result = await asyncio.wait_for(
                     agent.run(user_prompt),
-                    timeout=settings.ai_timeout_seconds,
+                    timeout=call_timeout,
                 )
                 raw_output = result.output
 
