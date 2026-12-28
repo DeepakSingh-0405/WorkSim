@@ -353,7 +353,7 @@ export function evaluateSessionWork(accessToken, sessionId, { signal } = {}) {
     method: "POST",
     accessToken,
     signal,
-    timeoutMs: 60000,
+    timeoutMs: 90000,
   });
 }
 
@@ -383,6 +383,40 @@ export function markLearningResourceStudied(accessToken, trackId, resourceId, st
     method: "POST",
     accessToken,
     body: { resource_id: resourceId, studied },
+    signal,
+  });
+}
+
+export function listStudioScenarios(accessToken, { signal } = {}) {
+  return apiFetch("/api/scenarios/studio", {
+    accessToken,
+    signal,
+  });
+}
+
+export function generateStudioScenario(
+  accessToken,
+  { track, difficulty = "intermediate", techStack = "", topic = "" },
+  { signal } = {},
+) {
+  return apiFetch("/api/scenarios/studio/generate", {
+    method: "POST",
+    accessToken,
+    body: {
+      track,
+      difficulty,
+      tech_stack: techStack,
+      topic,
+    },
+    signal,
+    timeoutMs: 90000,
+  });
+}
+
+export function publishStudioScenario(accessToken, scenarioId, { signal } = {}) {
+  return apiFetch(`/api/scenarios/studio/${encodeURIComponent(scenarioId)}/publish`, {
+    method: "POST",
+    accessToken,
     signal,
   });
 }

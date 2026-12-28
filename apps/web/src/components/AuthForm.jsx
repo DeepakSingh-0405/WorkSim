@@ -102,7 +102,7 @@ export function AuthForm({ mode = "login", nextPath = "/dashboard" }) {
       </p>
 
       {!configured && (
-        <p role="alert" className="mt-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+        <p role="alert" className="mt-4 rounded border border-amber-400/50 bg-black p-3 text-xs text-amber-300">
           Supabase client environment variables are not set yet. Populate <code>NEXT_PUBLIC_SUPABASE_URL</code> and{" "}
           <code>NEXT_PUBLIC_SUPABASE_ANON_KEY</code> in <code>apps/web/.env.local</code>.
         </p>
@@ -122,13 +122,13 @@ export function AuthForm({ mode = "login", nextPath = "/dashboard" }) {
               enterKeyHint="next"
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
-              className="min-h-12 rounded-md border border-zinc-400 bg-white px-3 text-base text-[var(--text-primary)]"
+              className="min-h-12 rounded border border-[var(--surface-border)] bg-black px-3 text-base text-white"
             />
           </div>
         )}
 
         <div className="flex flex-col gap-1.5">
-          <label htmlFor="auth-email" className="text-sm font-medium text-[var(--text-primary)]">
+          <label htmlFor="auth-email" className="text-sm font-medium text-white">
             Email address <span aria-hidden="true">*</span>
           </label>
           <span id={emailHintId} className="text-xs text-[var(--text-muted)]">
@@ -151,13 +151,13 @@ export function AuthForm({ mode = "login", nextPath = "/dashboard" }) {
               setEmail(e.target.value);
               if (errorMessage) setErrorMessage("");
             }}
-            className="min-h-12 rounded-md border border-zinc-400 bg-white px-3 text-base text-[var(--text-primary)]"
+            className="min-h-12 rounded border border-[var(--surface-border)] bg-black px-3 text-base text-white"
           />
         </div>
 
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between gap-2">
-            <label htmlFor="auth-password" className="text-sm font-medium text-[var(--text-primary)]">
+            <label htmlFor="auth-password" className="text-sm font-medium text-white">
               Password <span aria-hidden="true">*</span>
             </label>
             <button
@@ -165,7 +165,7 @@ export function AuthForm({ mode = "login", nextPath = "/dashboard" }) {
               aria-pressed={showPassword}
               aria-label={showPassword ? "Hide password" : "Show password"}
               onClick={() => setShowPassword((prev) => !prev)}
-              className="min-h-8 rounded px-2 text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)]"
+              className="min-h-8 rounded border border-[var(--surface-border)] px-2 text-xs font-medium text-[var(--text-muted)] hover:border-white hover:text-white"
             >
               {showPassword ? "Hide" : "Show"}
             </button>
@@ -188,18 +188,18 @@ export function AuthForm({ mode = "login", nextPath = "/dashboard" }) {
               setPassword(e.target.value);
               if (errorMessage) setErrorMessage("");
             }}
-            className="min-h-12 rounded-md border border-zinc-400 bg-white px-3 text-base text-[var(--text-primary)]"
+            className="min-h-12 rounded border border-[var(--surface-border)] bg-black px-3 text-base text-white"
           />
         </div>
 
         {errorMessage && (
-          <p id={errorId} role="alert" className="rounded-md border border-red-300 bg-red-50 p-3 text-xs text-red-800">
+          <p id={errorId} role="alert" className="rounded border border-red-400/50 bg-black p-3 text-xs text-red-400">
             {errorMessage}
           </p>
         )}
 
         {statusMessage && (
-          <p role="status" className="rounded-md border border-emerald-300 bg-emerald-50 p-3 text-xs text-emerald-900">
+          <p role="status" className="rounded border border-emerald-400/50 bg-black p-3 text-xs text-emerald-400">
             {statusMessage}
           </p>
         )}
@@ -207,7 +207,7 @@ export function AuthForm({ mode = "login", nextPath = "/dashboard" }) {
         <button
           type="submit"
           disabled={submitting}
-          className="min-h-12 w-full rounded-md bg-[var(--track-accent)] px-4 py-2.5 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50"
+          className="min-h-12 w-full rounded bg-white px-4 py-2.5 text-sm font-medium text-black transition-opacity hover:opacity-90 disabled:opacity-50"
         >
           {submitting ? "Submitting..." : isSignup ? "Create account" : "Sign in"}
         </button>

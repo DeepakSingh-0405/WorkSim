@@ -47,35 +47,47 @@ export function BackendStatus() {
   return (
     <section
       aria-labelledby="backend-status-heading"
-      className="rounded-lg border border-zinc-200 bg-white p-4 text-sm"
+      className="rounded border border-[var(--surface-border)] bg-black p-4 text-xs"
     >
       <div className="flex items-center justify-between gap-4">
-        <h2 id="backend-status-heading" className="font-medium text-zinc-900">
-          Simulation API Connection
-        </h2>
+        <div className="flex items-center gap-2.5">
+          <span
+            aria-hidden="true"
+            className={`h-2 w-2 rounded-full ${
+              state.status === "ok"
+                ? "bg-emerald-400"
+                : state.status === "error"
+                  ? "bg-red-400"
+                  : "bg-white/40"
+            }`}
+          />
+          <h2 id="backend-status-heading" className="font-mono uppercase tracking-wider text-white">
+            Simulation Engine Status
+          </h2>
+        </div>
         <button
           type="button"
           onClick={runCheck}
           disabled={state.status === "loading"}
-          className="min-h-9 rounded-md border border-zinc-300 px-3 py-1.5 text-xs font-medium text-zinc-800 hover:bg-zinc-50 disabled:opacity-50"
+          className="min-h-8 rounded border border-[var(--surface-border)] px-3 py-1 text-xs font-medium text-white hover:border-[var(--surface-border-strong)] disabled:opacity-50"
         >
           {state.status === "loading" ? "Checking..." : "Recheck"}
         </button>
       </div>
 
       {state.status === "loading" && (
-        <p className="mt-2 text-zinc-600">Checking backend health...</p>
+        <p className="mt-2 font-mono text-[var(--text-muted)]">Probing simulation API...</p>
       )}
 
       {state.status === "ok" && (
-        <p role="status" className="mt-2 text-emerald-700">
-          Connected: {state.detail}
+        <p role="status" className="mt-2 font-mono text-emerald-400">
+          Connected · {state.detail}
         </p>
       )}
 
       {state.status === "error" && (
-        <p role="alert" className="mt-2 text-red-700">
-          Unavailable: {state.error}
+        <p role="alert" className="mt-2 font-mono text-red-400">
+          Unavailable · {state.error}
         </p>
       )}
     </section>

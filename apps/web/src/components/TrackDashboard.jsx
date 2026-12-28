@@ -2,394 +2,637 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { listMySessions, listScenarios, startOrResumeSession, updateMyTrack } from "../lib/api";
-import { TRACKS, getTrackById } from "../lib/tracks";
+import { useEffect, useMemo, useState } from "react";
+import {
+  getLearningHub,
+  getSessionScorecard,
+  listMySessions,
+  listScenarios,
+  startOrResumeSession,
+} from "../lib/api";
+import { getTrackById } from "../lib/tracks";
 import { AppShell } from "./AppShell";
+import { DarkGeoCanvas } from "./DarkGeoCanvas";
+import { ScenarioStudioModal } from "./ScenarioStudioModal";
 
-export function TrackDashboard({ userEmail, accessToken, initialProfile, initialLoadError }) {
+const CATEGORIES = [
+  { id: "ALL", label: "All" },
+  { id: "curated", label: "Curated" },
+  { id: "ai_generated", label: "Studio Audited" },
+  { id: "beginner", label: "Beginner" },
+  { id: "intermediate", label: "Intermediate" },
+  { id: "advanced", label: "Advanced" },
+];
+
+export function TrackDashboard({
+  userEmail,
+  accessToken,
+  initialProfile,
+  initialLoadError,
+}) {
   const router = useRouter();
-  const [selectedTrack, setSelectedTrack] = useState(initialProfile?.selected_track || null);
-  const [pendingTrack, setPendingTrack] = useState(null);
-  const [scenarioState, setScenarioState] = useState({ track: null, items: [], error: "" });
-  const [sessionHistoryState, setSessionHistoryState] = useState({
-    loadedToken: null,
-    items: [],
-    error: "",
-  });
+  const [profile, setProfile] = useState(initialProfile);
+  const [loadError, setLoadError] = useState(initialLoadError || "");
+  const [actionError, setActionError] = useState("");
+  const [scenarios, setScenarios] = useState([]);
+  const [sessions, setSessions] = useState([]);
+  const [scorecardMap, setScorecardMap] = useState({});
+  const [learningHub, setLearningHub] = useState(null);
+  const [loadingTrackData, setLoadingTrackData] = useState(false);
+
+  const [categoryFilter, setCategoryFilter] = useState("ALL");
+  const [studioModalOpen, setStudioModalOpen] = useState(false);
   const [startingScenarioId, setStartingScenarioId] = useState(null);
-  const [statusMessage, setStatusMessage] = useState("");
-  const [errorMessage, setErrorMessage] = useState(initialLoadError || "");
+  const [learnQuery, setLearnQuery] = useState("");
 
-  const activeTrackMeta = getTrackById(selectedTrack);
-  const scenariosLoading = Boolean(
-    selectedTrack && accessToken && scenarioState.track !== selectedTrack,
-  );
-  const scenarios =
-    selectedTrack && accessToken && scenarioState.track === selectedTrack
-      ? scenarioState.items
-      : [];
-  const scenariosError =
-    selectedTrack && accessToken && scenarioState.track === selectedTrack
-      ? scenarioState.error
-      : "";
-
-  const sessionsLoading = Boolean(
-    accessToken && sessionHistoryState.loadedToken !== accessToken,
-  );
-  const sessionHistory =
-    accessToken && sessionHistoryState.loadedToken === accessToken
-      ? sessionHistoryState.items
-      : [];
-  const sessionHistoryError =
-    accessToken && sessionHistoryState.loadedToken === accessToken
-      ? sessionHistoryState.error
-      : "";
+  const activeTrack = profile?.selected_track || "swe";
+  const trackMeta = getTrackById(activeTrack) || getTrackById("swe");
+  const isTechTrack = trackMeta?.uiFeel === "technical-3d";
 
   useEffect(() => {
-    if (!accessToken) {
-      return undefined;
-    }
-
+    if (!accessToken || !activeTrack) return undefined;
     const controller = new AbortController();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- clear previous track data and set loading state cleanly on track change
+    setLoadingTrackData(true);
+    setScenarios([]);
+    setScorecardMap({});
+    setLearningHub(null);
 
-    listMySessions(accessToken, { signal: controller.signal })
-      .then((items) => {
-        setSessionHistoryState({
-          loadedToken: accessToken,
-          items: Array.isArray(items) ? items : [],
-          error: "",
+    Promise.all([
+      listScenarios(accessToken, activeTrack, { signal: controller.signal }),
+      listMySessions(accessToken, { signal: controller.signal }),
+      getLearningHub(accessToken, activeTrack, { signal: controller.signal }).catch(() => null),
+    ])
+      .then(async ([scenarioItems, sessionItems, hubData]) => {
+        if (controller.signal.aborted) return;
+        const safeScenarios = Array.isArray(scenarioItems) ? scenarioItems : [];
+        const safeSessions = Array.isArray(sessionItems) ? sessionItems : [];
+        setScenarios(safeScenarios);
+        setSessions(safeSessions);
+        setLearningHub(hubData);
+
+        const trackScenarioIds = new Set(safeScenarios.map((s) => s.id));
+        const trackEvaluated = safeSessions
+          .filter((s) => s.status === "EVALUATED" && trackScenarioIds.has(s.scenario_id))
+          .slice(0, 12);
+
+        if (trackEvaluated.length === 0) {
+          setScorecardMap({});
+          return;
+        }
+
+        const results = await Promise.allSettled(
+          trackEvaluated.map((sess) =>
+            getSessionScorecard(accessToken, sess.id, { signal: controller.signal }),
+          ),
+        );
+        if (controller.signal.aborted) return;
+
+        const nextMap = {};
+        trackEvaluated.forEach((sess, idx) => {
+          const r = results[idx];
+          if (r.status === "fulfilled" && r.value) {
+            nextMap[sess.id] = r.value;
+          }
         });
+        setScorecardMap(nextMap);
       })
       .catch((err) => {
-        if (err?.name === "AbortError") return;
-        setSessionHistoryState({
-          loadedToken: accessToken,
-          items: [],
-          error: err?.message || "Failed to load session history.",
-        });
+        if (!controller.signal.aborted) {
+          setLoadError(err?.message || "Failed to load track dashboard data.");
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoadingTrackData(false);
+        }
       });
 
     return () => controller.abort();
-  }, [accessToken]);
+  }, [accessToken, activeTrack]);
 
-  useEffect(() => {
-    if (!selectedTrack || !accessToken) {
-      return undefined;
+  const scenarioById = useMemo(
+    () => Object.fromEntries(scenarios.map((s) => [s.id, s])),
+    [scenarios],
+  );
+
+  const trackSessions = useMemo(
+    () => sessions.filter((sess) => Boolean(scenarioById[sess.scenario_id])),
+    [sessions, scenarioById],
+  );
+
+  const activeSessionByScenario = useMemo(() => {
+    const map = {};
+    for (const sess of trackSessions) {
+      if (sess.status === "ACTIVE" && !map[sess.scenario_id]) {
+        map[sess.scenario_id] = sess;
+      }
     }
+    return map;
+  }, [trackSessions]);
 
-    const controller = new AbortController();
+  const filteredScenarios = useMemo(() => {
+    if (categoryFilter === "ALL") return scenarios;
+    if (categoryFilter === "curated" || categoryFilter === "ai_generated") {
+      return scenarios.filter((s) => (s.source || "curated") === categoryFilter);
+    }
+    return scenarios.filter((s) => s.difficulty === categoryFilter);
+  }, [scenarios, categoryFilter]);
 
-    listScenarios(accessToken, selectedTrack, { signal: controller.signal })
-      .then((items) => {
-        setScenarioState({
-          track: selectedTrack,
-          items: Array.isArray(items) ? items : [],
-          error: "",
+  const rubricSummary = useMemo(() => {
+    const weights = trackMeta?.rubric || [];
+    const scores = learningHub?.skill_scores || {};
+
+    const rows = weights.map((item) => {
+      const raw = scores[item.dimension];
+      const hasVal = raw !== undefined && raw !== null;
+      return {
+        dimension: item.dimension,
+        weight: item.weight,
+        score: hasVal ? Number(raw) : 0,
+        hasVal,
+      };
+    });
+
+    const hasScores = rows.some((r) => r.hasVal);
+    const totalWeight = rows.reduce((sum, r) => sum + Number(r.weight || 0), 0);
+    const weightedTotal = rows.reduce((sum, r) => sum + r.score * Number(r.weight || 0), 0);
+    const overallAvg = totalWeight > 0 && hasScores ? weightedTotal / totalWeight : 0;
+    return { rows, overallAvg, hasScores };
+  }, [trackMeta, learningHub]);
+
+  const suggestedFromPrevious = useMemo(() => {
+    const resourceIndex = Object.fromEntries(
+      (learningHub?.resources || []).map((r) => [r.id, r]),
+    );
+    const entries = [];
+    for (const sess of trackSessions) {
+      if (sess.status !== "EVALUATED") continue;
+      const sc = scorecardMap[sess.id];
+      if (!sc || !Array.isArray(sc.remediation_resource_ids)) continue;
+      const scenarioTitle = scenarioById[sess.scenario_id]?.title || "Evaluated Simulation";
+      for (const resId of sc.remediation_resource_ids) {
+        const resObj = resourceIndex[resId];
+        entries.push({
+          key: `${sess.id}-${resId}`,
+          sessionId: sess.id,
+          scenarioTitle,
+          sessionScore: Number(sc.overall_score || 0),
+          resourceId: resId,
+          title: resObj?.title || `Resource ${resId.slice(0, 8)}`,
+          dimension: resObj?.dimension || "Skill Remediation",
+          minutes: resObj?.estimated_reading_minutes || null,
+          sourceUrl: resObj?.source_url || "",
+          studied: Boolean(resObj?.studied),
         });
-      })
-      .catch((err) => {
-        if (err?.name === "AbortError") return;
-        setScenarioState({
-          track: selectedTrack,
-          items: [],
-          error: err?.message || "Failed to load scenarios.",
-        });
-      });
-
-    return () => controller.abort();
-  }, [selectedTrack, accessToken]);
-
-  async function handleSelectTrack(trackId) {
-    if (pendingTrack) return;
-    if (!accessToken) {
-      setErrorMessage("Your session has expired. Sign in again to save track selection.");
-      return;
+      }
     }
-
-    setPendingTrack(trackId);
-    setErrorMessage("");
-    setStatusMessage("");
-
-    try {
-      const updated = await updateMyTrack(accessToken, trackId);
-      setSelectedTrack(updated.selected_track);
-      const track = getTrackById(updated.selected_track);
-      setStatusMessage(`Selected ${track ? track.name : updated.selected_track} track.`);
-    } catch (err) {
-      setErrorMessage(err?.message || "Failed to save track selection.");
-    } finally {
-      setPendingTrack(null);
-    }
-  }
+    return entries;
+  }, [trackSessions, scorecardMap, learningHub, scenarioById]);
 
   async function handleStartScenario(scenarioId) {
-    if (startingScenarioId) return;
-    if (!accessToken) {
-      setErrorMessage("Your session has expired. Sign in again to start a simulation.");
-      return;
-    }
-
+    if (!accessToken || startingScenarioId) return;
     setStartingScenarioId(scenarioId);
-    setErrorMessage("");
-
+    setActionError("");
     try {
       const session = await startOrResumeSession(accessToken, scenarioId);
       router.push(`/workspace/${session.id}`);
     } catch (err) {
-      setErrorMessage(err?.message || "Failed to start simulation session.");
+      setActionError(err?.message || "Failed to launch simulation.");
       setStartingScenarioId(null);
     }
   }
 
+  function handleLearningSearch(event) {
+    event.preventDefault();
+    const trimmed = learnQuery.trim();
+    const target = trimmed
+      ? `/learn/${activeTrack}?q=${encodeURIComponent(trimmed)}`
+      : `/learn/${activeTrack}`;
+    router.push(target);
+  }
+
   return (
-    <AppShell userEmail={userEmail} activeTrack={selectedTrack}>
-      <div className="space-y-8">
-        <section className="space-y-2">
-          <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
-            Career Track Workspace
-          </h1>
-          <p className="max-w-2xl text-sm text-[var(--text-muted)]">
-            Select a track to configure your simulation shell, rubric weights, and scenario queue. The layout stays
-            minimalist today and adapts per track as advanced surfaces are enabled.
-          </p>
-        </section>
-
-        {errorMessage && (
-          <p role="alert" className="rounded-md border border-red-300 bg-red-50 p-3 text-xs text-red-800">
-            {errorMessage}
-          </p>
-        )}
-
-        {statusMessage && (
-          <p role="status" className="rounded-md border border-emerald-300 bg-emerald-50 p-3 text-xs text-emerald-900">
-            {statusMessage}
-          </p>
-        )}
-
-        <section aria-labelledby="tracks-heading" className="space-y-4">
-          <h2 id="tracks-heading" className="text-base font-medium text-[var(--text-primary)]">
-            Available Tracks
-          </h2>
-
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {TRACKS.map((track) => {
-              const isSelected = selectedTrack === track.id;
-              const isSaving = pendingTrack === track.id;
-
-              return (
-                <article
-                  key={track.id}
-                  data-track={track.id}
-                  className={`flex flex-col justify-between gap-4 rounded-lg border-2 bg-[var(--surface-card)] p-4 ${
-                    isSelected ? "border-[var(--track-accent)]" : "border-[var(--surface-border)]"
-                  }`}
-                >
-                  <header className="space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-base font-semibold text-[var(--text-primary)]">{track.name}</h3>
-                      {isSelected && (
-                        <span className="rounded bg-[var(--track-accent-soft)] px-2 py-0.5 text-xs font-medium text-[var(--text-primary)]">
-                          Active
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs font-medium text-[var(--text-muted)]">{track.role}</p>
-                  </header>
-
-                  <div className="space-y-3">
-                    <p className="text-sm leading-5 text-[var(--text-muted)]">{track.summary}</p>
-                    <ul aria-label={`${track.name} workspace tools`} className="flex flex-wrap gap-1.5">
-                      {track.tools.map((tool) => (
-                        <li
-                          key={tool}
-                          className="rounded border border-[var(--surface-border)] bg-[var(--surface-subtle)] px-2 py-0.5 text-xs text-[var(--text-muted)]"
-                        >
-                          {tool}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  <footer>
-                    <button
-                      type="button"
-                      onClick={() => handleSelectTrack(track.id)}
-                      disabled={Boolean(pendingTrack)}
-                      aria-pressed={isSelected}
-                      className="min-h-10 w-full rounded-md border border-[var(--surface-border)] bg-[var(--surface-card)] px-3 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--track-accent-soft)] disabled:opacity-50 aria-[pressed=true]:bg-[var(--track-accent)] aria-[pressed=true]:text-white"
-                    >
-                      {isSaving ? "Saving..." : isSelected ? "Selected Track" : `Select ${track.shortName}`}
-                    </button>
-                  </footer>
-                </article>
-              );
-            })}
+    <AppShell
+      userEmail={userEmail}
+      activeTrack={activeTrack}
+      accessToken={accessToken}
+      onTrackChanged={(updated) => {
+        setProfile(updated);
+        setCategoryFilter("ALL");
+      }}
+    >
+      <div className="space-y-6">
+        {(loadError || actionError) && (
+          <div role="alert" className="rounded border border-red-400/50 bg-black p-3 text-xs text-red-400">
+            {actionError || loadError}
           </div>
-        </section>
+        )}
 
-        <section
-          aria-labelledby="scenario-entry-heading"
-          className="rounded-lg border border-[var(--surface-border)] bg-[var(--surface-card)] p-5"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 id="scenario-entry-heading" className="text-base font-medium text-[var(--text-primary)]">
-              {activeTrackMeta ? `${activeTrackMeta.name} Scenarios` : "Scenario Queue"}
-            </h2>
-            {activeTrackMeta && (
-              <div className="flex flex-wrap items-center gap-3">
-                <span className="text-xs text-[var(--text-muted)]">
-                  Surface: {activeTrackMeta.surface.defaultMode} · Planned:{" "}
-                  {activeTrackMeta.surface.futureModes.join(", ")}
-                </span>
-                <Link
-                  href={`/learn/${activeTrackMeta.id}`}
-                  className="inline-flex min-h-8 items-center rounded-md border border-[var(--surface-border)] bg-[var(--surface-bg)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-subtle)]"
-                >
-                  Open {activeTrackMeta.shortName} Learning Hub
-                </Link>
+        {/* Single-track compact header */}
+        <section className="relative overflow-hidden rounded border border-[var(--surface-border)] bg-black px-5 py-4">
+          {isTechTrack && (
+            <div className="pointer-events-none absolute right-2 top-1/2 h-28 w-40 -translate-y-1/2 opacity-50">
+              <DarkGeoCanvas accentColor={trackMeta.accentHex} opacity={0.42} />
+            </div>
+          )}
+          <div className="relative flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+                <span
+                  aria-hidden="true"
+                  className={`h-1.5 w-1.5 rounded-full ${isTechTrack ? "animate-pulse" : ""}`}
+                  style={{ backgroundColor: "var(--track-accent)" }}
+                />
+                <span>{trackMeta.role}</span>
+                <span>·</span>
+                <span>{trackMeta.feelLabel}</span>
               </div>
-            )}
+              <h1 className="text-xl font-semibold tracking-tight text-white sm:text-2xl">
+                {trackMeta.name} Dashboard
+              </h1>
+              <p className="max-w-2xl text-xs text-[var(--text-muted)]">{trackMeta.summary}</p>
+            </div>
           </div>
+        </section>
 
-          {!activeTrackMeta ? (
-            <p className="mt-2 text-sm text-[var(--text-muted)]">
-              Choose a track above to inspect its scenarios and start a simulation session.
-            </p>
-          ) : scenariosLoading ? (
-            <p className="mt-3 text-sm text-[var(--text-muted)]">Loading scenarios...</p>
-          ) : scenariosError ? (
-            <p role="alert" className="mt-3 rounded border border-red-300 bg-red-50 p-3 text-xs text-red-800">
-              {scenariosError}
-            </p>
-          ) : scenarios.length === 0 ? (
-            <p className="mt-3 text-sm text-[var(--text-muted)]">
-              No scenarios are seeded for <strong>{activeTrackMeta.name}</strong> yet. Select{" "}
-              <strong>Software Engineering</strong> to launch the first SWE simulation scenario.
-            </p>
-          ) : (
-            <div className="mt-4 grid gap-4 md:grid-cols-2">
-              {scenarios.map((scenario) => {
-                const isStarting = startingScenarioId === scenario.id;
-                const slaMinutes = Math.round(scenario.sla_seconds / 60);
+        {/* Sidebar + Main Screen */}
+        <div className="grid gap-6 lg:grid-cols-[310px_1fr] lg:items-start">
+          {/* Left Sidebar: Available Simulations + Categories + Generate New Simulation */}
+          <aside
+            aria-label="Available track simulations"
+            className="rounded border border-[var(--surface-border)] bg-black p-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-white">Simulations</h2>
+              <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                {filteredScenarios.length} shown
+              </span>
+            </div>
 
+            <button
+              type="button"
+              onClick={() => setStudioModalOpen(true)}
+              disabled={!accessToken}
+              className="mt-3 min-h-10 w-full rounded bg-white px-3 py-2 text-xs font-semibold text-black transition-opacity hover:opacity-90 disabled:opacity-50"
+            >
+              + Generate New Simulation
+            </button>
+
+            <div
+              role="group"
+              aria-label="Filter simulations by category"
+              className="mt-3 flex flex-wrap gap-1.5 border-b border-[var(--surface-border)] pb-3"
+            >
+              {CATEGORIES.map((cat) => {
+                const selected = categoryFilter === cat.id;
                 return (
-                  <article
-                    key={scenario.id}
-                    className="flex flex-col justify-between gap-4 rounded-lg border border-[var(--surface-border)] bg-[var(--surface-bg)] p-4"
+                  <button
+                    key={cat.id}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => setCategoryFilter(cat.id)}
+                    className={`rounded border px-2 py-0.5 text-[11px] transition-colors ${
+                      selected
+                        ? "border-white bg-white font-medium text-black"
+                        : "border-[var(--surface-border)] bg-black text-[var(--text-muted)] hover:border-white hover:text-white"
+                    }`}
                   >
-                    <header className="space-y-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-base font-semibold text-[var(--text-primary)]">{scenario.title}</h3>
-                        <span className="rounded border border-[var(--surface-border)] bg-[var(--surface-card)] px-2 py-0.5 text-xs capitalize text-[var(--text-muted)]">
-                          {scenario.difficulty}
-                        </span>
-                      </div>
-                      <p className="text-xs text-[var(--text-muted)]">
-                        SLA: {slaMinutes} min · Burn rate: ${Number(scenario.burn_rate_per_min).toFixed(0)}/min
-                      </p>
-                    </header>
-
-                    <p className="text-sm leading-5 text-[var(--text-muted)]">{scenario.summary}</p>
-
-                    <footer>
-                      <button
-                        type="button"
-                        onClick={() => handleStartScenario(scenario.id)}
-                        disabled={Boolean(startingScenarioId)}
-                        className="min-h-10 w-full rounded-md bg-[var(--track-accent)] px-4 py-2 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50"
-                      >
-                        {isStarting ? "Opening workspace..." : "Start / Resume Simulation"}
-                      </button>
-                    </footer>
-                  </article>
+                    {cat.label}
+                  </button>
                 );
               })}
             </div>
-          )}
-        </section>
 
-        <section
-          aria-labelledby="session-history-heading"
-          className="rounded-lg border border-[var(--surface-border)] bg-[var(--surface-card)] p-5"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 id="session-history-heading" className="text-base font-medium text-[var(--text-primary)]">
-              Simulation Session History
-            </h2>
-            <span className="text-xs text-[var(--text-muted)]">
-              Resume active simulations or inspect completed scorecards
-            </span>
-          </div>
+            <div data-lenis-prevent className="mt-3 max-h-[620px] space-y-2.5 overflow-y-auto pr-1">
+              {loadingTrackData ? (
+                <p className="py-4 font-mono text-xs text-[var(--text-muted)]">Loading simulations...</p>
+              ) : filteredScenarios.length === 0 ? (
+                <p className="py-4 text-xs text-[var(--text-muted)]">
+                  No simulations match this category yet. Generate one above.
+                </p>
+              ) : (
+                filteredScenarios.map((scenario) => {
+                  const activeSess = activeSessionByScenario[scenario.id];
+                  const isStudio = scenario.source === "ai_generated";
+                  const isStarting = startingScenarioId === scenario.id;
+                  return (
+                    <article
+                      key={scenario.id}
+                      className="rounded border border-[var(--surface-border)] bg-black p-3 transition-colors hover:border-[var(--surface-border-strong)]"
+                    >
+                      <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] uppercase">
+                        <span className="rounded border border-[var(--surface-border)] px-1.5 py-0.5 text-white">
+                          {isStudio ? "Studio" : "Curated"}
+                        </span>
+                        <span className="rounded border border-[var(--surface-border)] px-1.5 py-0.5 text-[var(--text-muted)]">
+                          {scenario.difficulty}
+                        </span>
+                        {activeSess && (
+                          <span
+                            className="rounded border px-1.5 py-0.5 text-white"
+                            style={{ borderColor: "var(--track-accent)" }}
+                          >
+                            In Progress
+                          </span>
+                        )}
+                      </div>
 
-          {!accessToken ? (
-            <p className="mt-3 text-xs text-[var(--text-muted)]">Sign in to view your simulation history.</p>
-          ) : sessionsLoading ? (
-            <p className="mt-3 text-xs text-[var(--text-muted)]">Loading session history...</p>
-          ) : sessionHistoryError ? (
-            <p role="alert" className="mt-3 rounded border border-red-300 bg-red-50 p-3 text-xs text-red-800">
-              {sessionHistoryError}
-            </p>
-          ) : sessionHistory.length === 0 ? (
-            <p className="mt-3 text-sm text-[var(--text-muted)]">
-              No simulation sessions yet. Start a scenario above to launch your first workspace.
-            </p>
-          ) : (
-            <ul className="mt-4 divide-y divide-[var(--surface-border)]">
-              {sessionHistory.map((item) => {
-                const matchedScenario = scenarios.find((s) => s.id === item.scenario_id);
-                return (
-                <li
-                  key={item.id}
-                  className="flex flex-wrap items-center justify-between gap-3 py-3 text-xs"
-                >
-                  <div className="space-y-0.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded bg-[var(--surface-subtle)] px-2 py-0.5 font-medium text-[var(--text-primary)]">
-                        {item.status}
-                      </span>
-                      <span className="font-medium text-[var(--text-primary)]">
-                        {matchedScenario ? matchedScenario.title : item.id}
-                      </span>
-                      {matchedScenario && (
-                        <span className="font-mono text-[11px] text-[var(--text-muted)]">{item.id}</span>
-                      )}
-                    </div>
-                    <p className="text-[var(--text-muted)]">
-                      Started: {item.started_at ? new Date(item.started_at).toLocaleString() : "—"}
-                      {item.evaluated_at
-                        ? ` · Evaluated: ${new Date(item.evaluated_at).toLocaleString()}`
-                        : ""}
+                      <h3 className="mt-2 text-xs font-semibold text-white">{scenario.title}</h3>
+                      <p className="mt-1 line-clamp-2 text-[11px] leading-4 text-[var(--text-muted)]">
+                        {scenario.summary}
+                      </p>
+
+                      <div className="mt-2.5 flex items-center justify-between gap-2">
+                        <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                          {Math.round(scenario.sla_seconds / 60)}m · ${scenario.burn_rate_per_min}/m
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleStartScenario(scenario.id)}
+                          disabled={isStarting || !accessToken}
+                          className="min-h-8 rounded border border-white bg-black px-2.5 py-1 text-[11px] font-medium text-white transition-colors hover:bg-white hover:text-black disabled:opacity-50"
+                        >
+                          {isStarting ? "Opening..." : activeSess ? "Resume" : "Start"}
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })
+              )}
+            </div>
+          </aside>
+
+          {/* Main Screen: Overall Rubrics, Previous Simulations & Scores, Learning Hub Search, Suggested Resources */}
+          <div className="space-y-6">
+            {/* Panel 1 & Panel 2 */}
+            <div className="grid gap-6 xl:grid-cols-2">
+              {/* Current Overall Rubrics */}
+              <section
+                aria-labelledby="overall-rubrics-heading"
+                className="rounded border border-[var(--surface-border)] bg-black p-5"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h2 id="overall-rubrics-heading" className="text-sm font-semibold text-white">
+                      Current Overall Rubrics
+                    </h2>
+                    <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                      Weighted skill profile across your {trackMeta.shortName} evaluations.
                     </p>
                   </div>
-
-                  <div className="flex flex-wrap gap-2">
-                    {item.status === "EVALUATED" && (
-                      <Link
-                        href={`/workspace/${item.id}/scorecard`}
-                        className="inline-flex min-h-9 items-center rounded-md bg-[var(--track-accent)] px-3 py-1.5 font-medium text-white hover:opacity-90"
-                      >
-                        View Scorecard
-                      </Link>
-                    )}
-                    <Link
-                      href={`/workspace/${item.id}`}
-                      className="inline-flex min-h-9 items-center rounded-md border border-[var(--surface-border)] px-3 py-1.5 font-medium text-[var(--text-primary)] hover:bg-[var(--surface-subtle)]"
-                    >
-                      {item.status === "ACTIVE"
-                        ? "Resume"
-                        : item.status === "SUBMITTED"
-                          ? "Evaluate"
-                          : "Inspect"}
-                    </Link>
+                  <div className="text-right">
+                    <p className="font-mono text-lg font-semibold text-white">
+                      {rubricSummary.hasScores ? `${rubricSummary.overallAvg.toFixed(1)}%` : "—"}
+                    </p>
+                    <p className="font-mono text-[10px] uppercase text-[var(--text-muted)]">Overall</p>
                   </div>
-                </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
+                </div>
+
+                <ul className="mt-4 space-y-3">
+                  {rubricSummary.rows.map((row) => (
+                    <li key={row.dimension} className="space-y-1">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="text-white">
+                          {row.dimension}{" "}
+                          <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                            ({row.weight}%)
+                          </span>
+                        </span>
+                        <span className="font-mono text-xs text-white">
+                          {row.hasVal ? `${row.score.toFixed(1)}%` : "0.0%"}
+                        </span>
+                      </div>
+                      <progress
+                        max={100}
+                        value={row.score}
+                        className="h-1.5 w-full overflow-hidden rounded accent-white"
+                      />
+                    </li>
+                  ))}
+                </ul>
+              </section>
+
+              {/* Previous Simulations & Scores */}
+              <section
+                aria-labelledby="previous-sims-heading"
+                className="rounded border border-[var(--surface-border)] bg-black p-5"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h2 id="previous-sims-heading" className="text-sm font-semibold text-white">
+                      Previous Simulations &amp; Scores
+                    </h2>
+                    <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                      Past and active runs in {trackMeta.name}.
+                    </p>
+                  </div>
+                  <span className="font-mono text-xs text-[var(--text-muted)]">
+                    {trackSessions.length} total
+                  </span>
+                </div>
+
+                <div data-lenis-prevent className="mt-4 max-h-72 space-y-2.5 overflow-y-auto pr-1">
+                  {loadingTrackData ? (
+                    <p className="font-mono text-xs text-[var(--text-muted)]">Loading session scores...</p>
+                  ) : trackSessions.length === 0 ? (
+                    <p className="text-xs text-[var(--text-muted)]">
+                      No {trackMeta.shortName} simulations started yet. Pick one from the sidebar to begin.
+                    </p>
+                  ) : (
+                    trackSessions.map((sess) => {
+                      const sc = scorecardMap[sess.id];
+                      const scenarioTitle = scenarioById[sess.scenario_id]?.title || "Simulation Session";
+                      const scoreVal = sc ? Number(sc.overall_score || 0).toFixed(1) : null;
+
+                      return (
+                        <div
+                          key={sess.id}
+                          className="flex flex-wrap items-center justify-between gap-3 rounded border border-[var(--surface-border)] bg-black px-3.5 py-2.5"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2">
+                              <span
+                                aria-hidden="true"
+                                className="h-1.5 w-1.5 shrink-0 rounded-full"
+                                style={{
+                                  backgroundColor:
+                                    sess.status === "EVALUATED" ? "#34d399" : "var(--track-accent)",
+                                }}
+                              />
+                              <p className="truncate text-xs font-medium text-white">{scenarioTitle}</p>
+                            </div>
+                            <p suppressHydrationWarning className="mt-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+                              {sess.status}
+                              {sess.started_at
+                                ? ` · ${new Date(sess.started_at).toLocaleDateString()}`
+                                : ""}
+                            </p>
+                          </div>
+
+                          <div className="flex items-center gap-2.5">
+                            {scoreVal !== null && (
+                              <span className="font-mono text-xs font-semibold text-white">
+                                {scoreVal}/100
+                              </span>
+                            )}
+                            {sess.status === "EVALUATED" ? (
+                              <Link
+                                href={`/workspace/${sess.id}/scorecard`}
+                                className="rounded border border-[var(--surface-border)] px-2.5 py-1 text-[11px] font-medium text-white hover:border-white"
+                              >
+                                Scorecard
+                              </Link>
+                            ) : (
+                              <Link
+                                href={`/workspace/${sess.id}`}
+                                className="rounded bg-white px-2.5 py-1 text-[11px] font-medium text-black hover:opacity-90"
+                              >
+                                Resume
+                              </Link>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </section>
+            </div>
+
+            {/* Panel 3 & Panel 4: Learning Hub Search + Suggested Resources from Previous Simulations */}
+            <div className="grid gap-6 xl:grid-cols-2">
+              {/* Learning Hub Search Panel (opens dedicated /learn/[trackId] page) */}
+              <section
+                aria-labelledby="learning-hub-panel-heading"
+                className="flex flex-col justify-between rounded border border-[var(--surface-border)] bg-black p-5"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 id="learning-hub-panel-heading" className="text-sm font-semibold text-white">
+                      Learning Hub Search
+                    </h2>
+                    <span className="rounded border border-[var(--surface-border)] px-2 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+                      Dedicated Page
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-[var(--text-muted)]">
+                    Search {trackMeta.shortName} guides &amp; remediation topics. Opens the Learning Hub page (automated scraping pipeline connects in F9).
+                  </p>
+
+                  <form onSubmit={handleLearningSearch} className="mt-4 flex flex-wrap gap-2">
+                    <input
+                      type="search"
+                      aria-label="Search learning hub resources"
+                      value={learnQuery}
+                      onChange={(e) => setLearnQuery(e.target.value)}
+                      placeholder={`Search ${trackMeta.shortName} topics, guides, or skills...`}
+                      className="min-h-10 min-w-[180px] flex-1 rounded border border-[var(--surface-border)] bg-black px-3 text-xs text-white placeholder:text-[var(--text-muted)]"
+                    />
+                    <button
+                      type="submit"
+                      className="min-h-10 rounded bg-white px-4 py-2 text-xs font-medium text-black transition-opacity hover:opacity-90"
+                    >
+                      Search Hub →
+                    </button>
+                  </form>
+                </div>
+
+                <div className="mt-4 flex items-center justify-between border-t border-[var(--surface-border)] pt-3 text-xs">
+                  <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                    {(learningHub?.resources || []).length} track resources indexed
+                  </span>
+                  <Link
+                    href={`/learn/${activeTrack}`}
+                    className="font-medium text-white hover:underline"
+                  >
+                    Open Full Learning Hub →
+                  </Link>
+                </div>
+              </section>
+
+              {/* Suggested Resources from Every Previous Simulation (opens dedicated /resources page) */}
+              <section
+                aria-labelledby="prev-resources-heading"
+                className="flex flex-col justify-between rounded border border-[var(--surface-border)] bg-black p-5"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 id="prev-resources-heading" className="text-sm font-semibold text-white">
+                      Suggested Resources (Past Simulations)
+                    </h2>
+                    <span className="rounded border border-[var(--surface-border)] px-2 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+                      Dedicated Page
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-[var(--text-muted)]">
+                    Remediation guides recommended by your previous {trackMeta.shortName} scorecards.
+                  </p>
+
+                  {suggestedFromPrevious.length === 0 ? (
+                    <p className="mt-4 text-xs text-[var(--text-muted)]">
+                      Complete and evaluate a simulation to see personalized resource recommendations here.
+                    </p>
+                  ) : (
+                    <ul className="mt-4 space-y-2">
+                      {suggestedFromPrevious.slice(0, 3).map((item) => (
+                        <li
+                          key={item.key}
+                          className="flex items-center justify-between gap-3 rounded border border-[var(--surface-border)] bg-black px-3 py-2"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-xs font-medium text-white">{item.title}</p>
+                            <p className="truncate font-mono text-[10px] text-[var(--text-muted)]">
+                              From: {item.scenarioTitle} · {item.dimension}
+                            </p>
+                          </div>
+                          {item.sourceUrl ? (
+                            <a
+                              href={item.sourceUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="shrink-0 font-mono text-[11px] text-white underline"
+                            >
+                              Read ↗
+                            </a>
+                          ) : (
+                            <Link
+                              href={`/workspace/${item.sessionId}/scorecard`}
+                              className="shrink-0 font-mono text-[11px] text-white underline"
+                            >
+                              View
+                            </Link>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                <div className="mt-4 flex items-center justify-between border-t border-[var(--surface-border)] pt-3 text-xs">
+                  <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                    {suggestedFromPrevious.length} suggested from previous runs
+                  </span>
+                  <Link href="/resources" className="font-medium text-white hover:underline">
+                    Open Suggested Resources Page →
+                  </Link>
+                </div>
+              </section>
+            </div>
+          </div>
+        </div>
       </div>
+
+      <ScenarioStudioModal
+        isOpen={studioModalOpen}
+        onClose={() => setStudioModalOpen(false)}
+        accessToken={accessToken}
+        activeTrack={activeTrack}
+        onPublished={(published) => {
+          setScenarios((prev) => [published, ...prev.filter((s) => s.id !== published.id)]);
+          setCategoryFilter("ALL");
+        }}
+      />
     </AppShell>
   );
 }

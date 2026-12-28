@@ -41,12 +41,24 @@ export async function proxy(request) {
   const isProtected =
     pathname.startsWith("/dashboard") ||
     pathname.startsWith("/workspace") ||
-    pathname.startsWith("/learn");
+    pathname.startsWith("/learn") ||
+    pathname.startsWith("/resources") ||
+    pathname.startsWith("/onboarding");
+
   if (!user && isProtected) {
-    const loginUrl = request.nextUrl.clone();
-    loginUrl.pathname = "/login";
-    loginUrl.searchParams.set("next", pathname);
-    return NextResponse.redirect(loginUrl);
+    const landingUrl = request.nextUrl.clone();
+    landingUrl.pathname = "/";
+    landingUrl.search = "";
+    return NextResponse.redirect(landingUrl);
+  }
+
+  const isPublicEntry =
+    pathname === "/" || pathname.startsWith("/login") || pathname.startsWith("/signup");
+  if (user && isPublicEntry) {
+    const dashboardUrl = request.nextUrl.clone();
+    dashboardUrl.pathname = "/dashboard";
+    dashboardUrl.search = "";
+    return NextResponse.redirect(dashboardUrl);
   }
 
   return response;

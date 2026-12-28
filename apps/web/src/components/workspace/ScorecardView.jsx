@@ -47,7 +47,7 @@ export function ScorecardView({ userEmail, session, scorecard }) {
             </Link>
             <Link
               href={`/learn/${trackId}`}
-              className="inline-flex min-h-10 items-center rounded-md bg-[var(--track-accent)] px-4 py-2 text-xs font-medium text-white hover:opacity-90"
+              className="inline-flex min-h-10 items-center rounded bg-white px-4 py-2 text-xs font-medium text-black hover:opacity-90"
             >
               Open Learning Hub
             </Link>
@@ -102,10 +102,10 @@ export function ScorecardView({ userEmail, session, scorecard }) {
                 Authoritative Verification
               </h2>
               <span
-                className={`rounded px-2 py-0.5 text-xs font-medium ${
+                className={`rounded border px-2 py-0.5 font-mono text-xs font-medium ${
                   verification.passed
-                    ? "bg-emerald-100 text-emerald-900"
-                    : "bg-red-100 text-red-900"
+                    ? "border-emerald-400/50 text-emerald-400"
+                    : "border-red-400/50 text-red-400"
                 }`}
               >
                 {verification.status || (verification.passed ? "PASSED" : "FAILED")} (
@@ -137,8 +137,8 @@ export function ScorecardView({ userEmail, session, scorecard }) {
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-mono font-medium text-[var(--text-primary)]">{check.name}</span>
                       <span
-                        className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${
-                          check.passed ? "bg-emerald-100 text-emerald-900" : "bg-red-100 text-red-900"
+                        className={`rounded border px-1.5 py-0.5 font-mono text-[11px] font-medium ${
+                          check.passed ? "border-emerald-400/50 text-emerald-400" : "border-red-400/50 text-red-400"
                         }`}
                       >
                         {check.passed ? "PASS" : "FAIL"}
@@ -171,13 +171,19 @@ export function ScorecardView({ userEmail, session, scorecard }) {
               <div className="mt-3 flex flex-wrap gap-2">
                 <Link
                   href={`/learn/${trackId}`}
-                  className="inline-flex min-h-9 items-center rounded-md bg-[var(--track-accent)] px-3 py-1.5 text-xs font-medium text-white hover:opacity-90"
+                  className="inline-flex min-h-9 items-center rounded bg-white px-3 py-1.5 text-xs font-medium text-black hover:opacity-90"
                 >
                   Review Recommended Resources
                 </Link>
                 <Link
+                  href="/resources"
+                  className="inline-flex min-h-9 items-center rounded border border-[var(--surface-border)] px-3 py-1.5 text-xs font-medium text-white hover:border-white"
+                >
+                  Suggested Resources Archive
+                </Link>
+                <Link
                   href="/dashboard"
-                  className="inline-flex min-h-9 items-center rounded-md border border-[var(--surface-border)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-subtle)]"
+                  className="inline-flex min-h-9 items-center rounded border border-[var(--surface-border)] px-3 py-1.5 text-xs font-medium text-white hover:border-white"
                 >
                   Back to Dashboard
                 </Link>

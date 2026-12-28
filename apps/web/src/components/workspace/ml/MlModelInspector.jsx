@@ -148,7 +148,7 @@ export function MlModelInspector({
               disabled={isReadOnly}
               value={activeFiles?.["experiment_plan.json"] || ""}
               onChange={(e) => onChangeFileContent("experiment_plan.json", e.target.value)}
-              className="w-full rounded border border-zinc-300 bg-white p-2 font-mono text-xs text-[var(--text-primary)] disabled:opacity-60"
+              className="w-full rounded border border-[var(--surface-border)] bg-black p-2 font-mono text-xs text-[var(--text-primary)] disabled:opacity-60"
             />
           </div>
           <div>
@@ -161,7 +161,7 @@ export function MlModelInspector({
               disabled={isReadOnly}
               value={activeFiles?.["production_readiness.json"] || ""}
               onChange={(e) => onChangeFileContent("production_readiness.json", e.target.value)}
-              className="w-full rounded border border-zinc-300 bg-white p-2 font-mono text-xs text-[var(--text-primary)] disabled:opacity-60"
+              className="w-full rounded border border-[var(--surface-border)] bg-black p-2 font-mono text-xs text-[var(--text-primary)] disabled:opacity-60"
             />
           </div>
         </div>
@@ -179,7 +179,7 @@ export function MlModelInspector({
                 disabled={isReadOnly}
                 value={experimentPlan.calibration_method || "none"}
                 onChange={(e) => updateExperimentField("calibration_method", e.target.value)}
-                className="w-full rounded border border-zinc-300 bg-white px-2 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
+                className="w-full rounded border border-[var(--surface-border)] bg-black px-2 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
               >
                 <option value="none">none (raw scores)</option>
                 <option value="isotonic">isotonic calibration</option>
@@ -201,7 +201,7 @@ export function MlModelInspector({
                   disabled={isReadOnly}
                   value={experimentPlan.decision_threshold ?? 0.5}
                   onChange={(e) => updateExperimentField("decision_threshold", Number(e.target.value))}
-                  className="w-full rounded border border-zinc-300 bg-white px-2 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
+                  className="w-full rounded border border-[var(--surface-border)] bg-black px-2 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
                 />
               </div>
 
@@ -214,7 +214,7 @@ export function MlModelInspector({
                   disabled={isReadOnly}
                   value={experimentPlan.validation_split || "random_shuffle"}
                   onChange={(e) => updateExperimentField("validation_split", e.target.value)}
-                  className="w-full rounded border border-zinc-300 bg-white px-2 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
+                  className="w-full rounded border border-[var(--surface-border)] bg-black px-2 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
                 >
                   <option value="random_shuffle">random_shuffle</option>
                   <option value="time_based_out_of_time">time_based_out_of_time</option>
@@ -231,7 +231,7 @@ export function MlModelInspector({
                 disabled={isReadOnly}
                 value={experimentPlan.primary_metric || "accuracy"}
                 onChange={(e) => updateExperimentField("primary_metric", e.target.value)}
-                className="w-full rounded border border-zinc-300 bg-white px-2 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
+                className="w-full rounded border border-[var(--surface-border)] bg-black px-2 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
               >
                 <option value="accuracy">accuracy</option>
                 <option value="pr_auc">pr_auc (Precision-Recall AUC)</option>
@@ -250,7 +250,7 @@ export function MlModelInspector({
                 placeholder="Explain root cause drift (device_age_days PSI, calibration ECE) and why selected model recovers PR-AUC..."
                 value={experimentPlan.hypothesis || ""}
                 onChange={(e) => updateExperimentField("hypothesis", e.target.value)}
-                className="w-full rounded border border-zinc-300 bg-white p-2 text-xs text-[var(--text-primary)] disabled:opacity-60"
+                className="w-full rounded border border-[var(--surface-border)] bg-black p-2 text-xs text-[var(--text-primary)] disabled:opacity-60"
               />
             </div>
           </div>
@@ -270,7 +270,7 @@ export function MlModelInspector({
                   disabled={isReadOnly}
                   value={prodReadiness.rollout_mode || "full_cutover"}
                   onChange={(e) => updateProdField("rollout_mode", e.target.value)}
-                  className="w-full rounded border border-zinc-300 bg-white px-2 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
+                  className="w-full rounded border border-[var(--surface-border)] bg-black px-2 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
                 >
                   <option value="full_cutover">full_cutover</option>
                   <option value="canary">canary</option>
@@ -291,7 +291,7 @@ export function MlModelInspector({
                   disabled={isReadOnly}
                   value={prodReadiness.canary_percent ?? 100}
                   onChange={(e) => updateProdField("canary_percent", Number(e.target.value))}
-                  className="w-full rounded border border-zinc-300 bg-white px-2 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
+                  className="w-full rounded border border-[var(--surface-border)] bg-black px-2 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
                 />
               </div>
             </div>
@@ -310,7 +310,7 @@ export function MlModelInspector({
                   disabled={isReadOnly}
                   value={prodReadiness.rollback_psi_threshold ?? 0.8}
                   onChange={(e) => updateProdField("rollback_psi_threshold", Number(e.target.value))}
-                  className="w-full rounded border border-zinc-300 bg-white px-2 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
+                  className="w-full rounded border border-[var(--surface-border)] bg-black px-2 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
                 />
               </div>
 
@@ -326,7 +326,7 @@ export function MlModelInspector({
                   disabled={isReadOnly}
                   value={prodReadiness.max_p99_latency_ms ?? 100}
                   onChange={(e) => updateProdField("max_p99_latency_ms", Number(e.target.value))}
-                  className="w-full rounded border border-zinc-300 bg-white px-2 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
+                  className="w-full rounded border border-[var(--surface-border)] bg-black px-2 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
                 />
               </div>
             </div>

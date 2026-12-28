@@ -32,7 +32,7 @@ export function SalesEmailComposer({
         value={emailText}
         onChange={(e) => onChangeEmail(e.target.value)}
         placeholder="Address Procurement discount request via ROI payback, confirm SOC2 Type II + SAML SSO, and propose dated Mutual Close Plan..."
-        className="w-full rounded border border-zinc-300 bg-white p-3 font-sans text-xs leading-5 text-[var(--text-primary)] disabled:opacity-60"
+        className="w-full rounded border border-[var(--surface-border)] bg-black p-3 font-sans text-xs leading-5 text-[var(--text-primary)] disabled:opacity-60"
       />
     </div>
   );

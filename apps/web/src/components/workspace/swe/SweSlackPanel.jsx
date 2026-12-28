@@ -75,7 +75,7 @@ export function SweSlackPanel({
                 disabled={isReadOnly || isBusy}
                 onClick={() => handleSelectMention(colleague.handle)}
                 title={`${colleague.display_name} — ${colleague.specialty}`}
-                className="rounded border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-900 hover:bg-sky-100 disabled:opacity-50"
+                className="rounded border border-sky-400/50 bg-black px-2 py-0.5 text-[11px] font-medium text-sky-300 hover:border-sky-300 disabled:opacity-50"
               >
                 @{colleague.handle}
                 {colleague.is_default ? " (lead)" : ""}
@@ -97,22 +97,22 @@ export function SweSlackPanel({
               key={msg.id}
               data-message-role={msg.role}
               data-agent-handle={msg.agent_handle || undefined}
-              className={`rounded-md border p-2.5 ${
+              className={`rounded border p-2.5 ${
                 isAssistant
-                  ? "border-sky-200 bg-sky-50/70"
-                  : "border-[var(--surface-border)] bg-[var(--surface-bg)]"
+                  ? "border-sky-400/50 bg-black"
+                  : "border-[var(--surface-border)] bg-black"
               }`}
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="flex flex-wrap items-center gap-1.5 font-semibold text-[var(--text-primary)]">
+                <span className="flex flex-wrap items-center gap-1.5 font-semibold text-white">
                   <span>{msg.sender}</span>
                   {isAssistant && msg.agent_handle && (
-                    <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-medium text-indigo-900">
+                    <span className="rounded border border-indigo-400/50 bg-black px-1.5 py-0.5 font-mono text-[10px] font-medium text-indigo-300">
                       @{msg.agent_handle}
                     </span>
                   )}
                   {isAssistant && (
-                    <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-medium text-sky-900">
+                    <span className="rounded border border-sky-400/50 bg-black px-1.5 py-0.5 font-mono text-[10px] font-medium text-sky-300">
                       AI Advisory
                     </span>
                   )}
@@ -146,17 +146,17 @@ export function SweSlackPanel({
             key={streamingReply.id}
             data-testid="streaming-colleague-reply"
             aria-live="polite"
-            className="rounded-md border border-sky-300 bg-sky-50/90 p-2.5"
+            className="rounded border border-sky-400/70 bg-black p-2.5"
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="flex flex-wrap items-center gap-1.5 font-semibold text-[var(--text-primary)]">
+              <span className="flex flex-wrap items-center gap-1.5 font-semibold text-white">
                 <span>{streamingReply.sender}</span>
                 {streamingReply.handle && (
-                  <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-medium text-indigo-900">
+                  <span className="rounded border border-indigo-400/50 bg-black px-1.5 py-0.5 font-mono text-[10px] font-medium text-indigo-300">
                     @{streamingReply.handle}
                   </span>
                 )}
-                <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-medium text-sky-900">
+                <span className="rounded border border-sky-400/50 bg-black px-1.5 py-0.5 font-mono text-[10px] font-medium text-sky-300">
                   Streaming SSE...
                 </span>
               </span>
@@ -182,13 +182,13 @@ export function SweSlackPanel({
           onChange={(e) => setDraftMessage(e.target.value)}
           onKeyDown={handleKeyDown}
           placeholder="Post update or @mention a colleague... (Enter posts update, Shift+Enter newline)"
-          className="w-full rounded border border-zinc-300 bg-white p-2 text-xs text-[var(--text-primary)] disabled:opacity-50"
+          className="w-full rounded border border-[var(--surface-border)] bg-black p-2 text-xs text-white placeholder:text-[var(--text-muted)] disabled:opacity-50"
         />
         <div className="flex gap-2">
           <button
             type="submit"
             disabled={isReadOnly || isBusy || !draftMessage.trim()}
-            className="min-h-9 flex-1 rounded bg-[var(--track-accent)] px-3 py-1.5 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50"
+            className="min-h-9 flex-1 rounded bg-white px-3 py-1.5 text-xs font-medium text-black hover:opacity-90 disabled:opacity-50"
           >
             {isSending ? "Posting..." : "Post Update"}
           </button>
@@ -196,7 +196,7 @@ export function SweSlackPanel({
             type="button"
             onClick={handleAskColleague}
             disabled={isReadOnly || isBusy || !draftMessage.trim() || !onAskAssistant}
-            className="min-h-9 flex-1 rounded border border-[var(--surface-border)] bg-[var(--surface-subtle)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-card)] disabled:opacity-50"
+            className="min-h-9 flex-1 rounded border border-[var(--surface-border)] bg-black px-3 py-1.5 text-xs font-medium text-white hover:border-white disabled:opacity-50"
           >
             {isAskingAssistant ? "Streaming AI..." : "Ask AI Colleague"}
           </button>

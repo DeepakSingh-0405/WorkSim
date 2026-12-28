@@ -9,8 +9,10 @@ export const metadata = {
   title: "Learning Hub | WorkSim",
 };
 
-export default async function LearningHubPage({ params }) {
+export default async function LearningHubPage({ params, searchParams }) {
   const { trackId } = await params;
+  const resolvedSearch = await searchParams;
+  const initialQuery = typeof resolvedSearch?.q === "string" ? resolvedSearch.q : "";
 
   if (!getTrackById(trackId)) {
     redirect("/learn/swe");
@@ -33,7 +35,7 @@ export default async function LearningHubPage({ params }) {
   } = await supabase.auth.getUser();
 
   if (!user) {
-    redirect(`/login?next=${encodeURIComponent(`/learn/${trackId}`)}`);
+    redirect("/");
   }
 
   const {
@@ -78,6 +80,7 @@ export default async function LearningHubPage({ params }) {
       accessToken={session.access_token}
       initialHub={initialHub}
       trackId={trackId}
+      initialQuery={initialQuery}
     />
   );
 }

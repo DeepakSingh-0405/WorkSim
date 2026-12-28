@@ -65,7 +65,7 @@ export function PmPrdEditor({
             disabled={isReadOnly}
             value={prdDoc?.title ?? ""}
             onChange={(e) => onUpdateField("title", e.target.value)}
-            className="w-full rounded border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
+            className="w-full rounded border border-[var(--surface-border)] bg-black px-2.5 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
           />
         </label>
 
@@ -75,7 +75,7 @@ export function PmPrdEditor({
             disabled={isReadOnly}
             value={prdDoc?.target_segment || "self_serve"}
             onChange={(e) => onUpdateField("target_segment", e.target.value)}
-            className="w-full rounded border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
+            className="w-full rounded border border-[var(--surface-border)] bg-black px-2.5 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
           >
             <option value="self_serve">self_serve</option>
             <option value="enterprise">enterprise</option>
@@ -93,7 +93,7 @@ export function PmPrdEditor({
             value={prdDoc?.problem_statement ?? ""}
             onChange={(e) => onUpdateField("problem_statement", e.target.value)}
             placeholder="Describe who is blocked, what changed (mandatory SAML SSO gate), and the Day-7 activation impact..."
-            className="w-full rounded border border-zinc-300 bg-white p-2 text-xs text-[var(--text-primary)] disabled:opacity-60"
+            className="w-full rounded border border-[var(--surface-border)] bg-black p-2 text-xs text-[var(--text-primary)] disabled:opacity-60"
           />
         </label>
 
@@ -107,7 +107,7 @@ export function PmPrdEditor({
             value={prdDoc?.sql_evidence_summary ?? ""}
             onChange={(e) => onUpdateField("sql_evidence_summary", e.target.value)}
             placeholder="Cite cohort activation drop (42% -> 22-24%), SAML funnel drop-off %, and median TTFV delta..."
-            className="w-full rounded border border-zinc-300 bg-white p-2 text-xs text-[var(--text-primary)] disabled:opacity-60"
+            className="w-full rounded border border-[var(--surface-border)] bg-black p-2 text-xs text-[var(--text-primary)] disabled:opacity-60"
           />
         </label>
       </div>
@@ -160,7 +160,7 @@ export function PmPrdEditor({
                     value={story.role ?? ""}
                     onChange={(e) => updateStory(idx, "role", e.target.value)}
                     placeholder="e.g., Solo self-serve trial user"
-                    className="w-full rounded border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
+                    className="w-full rounded border border-[var(--surface-border)] bg-black px-2.5 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
                   />
                 </label>
 
@@ -174,7 +174,7 @@ export function PmPrdEditor({
                     value={story.goal ?? ""}
                     onChange={(e) => updateStory(idx, "goal", e.target.value)}
                     placeholder="Create a workspace immediately without IT SAML setup..."
-                    className="w-full rounded border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
+                    className="w-full rounded border border-[var(--surface-border)] bg-black px-2.5 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
                   />
                 </label>
               </div>
@@ -189,7 +189,7 @@ export function PmPrdEditor({
                   value={story.acceptance_criteria ?? ""}
                   onChange={(e) => updateStory(idx, "acceptance_criteria", e.target.value)}
                   placeholder="Given <condition>, when <action>, then <verifiable outcome>..."
-                  className="w-full rounded border border-zinc-300 bg-white p-2 text-xs text-[var(--text-primary)] disabled:opacity-60"
+                  className="w-full rounded border border-[var(--surface-border)] bg-black p-2 text-xs text-[var(--text-primary)] disabled:opacity-60"
                 />
               </label>
             </div>
@@ -206,7 +206,7 @@ export function PmPrdEditor({
             value={prdDoc?.north_star_metric ?? ""}
             onChange={(e) => onUpdateField("north_star_metric", e.target.value)}
             placeholder="e.g., Self-serve Day-7 activation rate >= 42% & median TTFV <= 12 min"
-            className="w-full rounded border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
+            className="w-full rounded border border-[var(--surface-border)] bg-black px-2.5 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
           />
         </label>
 
@@ -218,7 +218,7 @@ export function PmPrdEditor({
             value={prdDoc?.non_goals ?? ""}
             onChange={(e) => onUpdateField("non_goals", e.target.value)}
             placeholder="e.g., Custom workspace color palettes deferred to Later"
-            className="w-full rounded border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
+            className="w-full rounded border border-[var(--surface-border)] bg-black px-2.5 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
           />
         </label>
       </div>
@@ -241,7 +241,7 @@ export function PmPrdEditor({
             )
           }
           placeholder={"Enterprise SAML SSO enforcement stays 100% for >=5 seats\nOnboarding IT-blocked support tickets decrease by >= 60%"}
-          className="w-full rounded border border-zinc-300 bg-white p-2 text-xs text-[var(--text-primary)] disabled:opacity-60"
+          className="w-full rounded border border-[var(--surface-border)] bg-black p-2 text-xs text-[var(--text-primary)] disabled:opacity-60"
         />
       </label>
     </div>

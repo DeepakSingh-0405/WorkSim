@@ -138,7 +138,7 @@ export function PmFeatureKanban({
             disabled={isReadOnly}
             value={roadmapPlan?.prioritization_framework || "gut_feel"}
             onChange={(e) => onUpdateField("prioritization_framework", e.target.value)}
-            className="w-full rounded border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
+            className="w-full rounded border border-[var(--surface-border)] bg-black px-2.5 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
           >
             <option value="gut_feel">gut_feel</option>
             <option value="RICE">RICE (Reach x Impact x Confidence / Effort)</option>
@@ -154,7 +154,7 @@ export function PmFeatureKanban({
             value={roadmapPlan?.rice_rationale ?? ""}
             onChange={(e) => onUpdateField("rice_rationale", e.target.value)}
             placeholder="Explain top RICE scores in Now vs items deferred to Later..."
-            className="w-full rounded border border-zinc-300 bg-white p-2 text-xs text-[var(--text-primary)] disabled:opacity-60"
+            className="w-full rounded border border-[var(--surface-border)] bg-black p-2 text-xs text-[var(--text-primary)] disabled:opacity-60"
           />
         </label>
 
@@ -168,7 +168,7 @@ export function PmFeatureKanban({
             value={roadmapPlan?.stakeholder_tradeoff_note ?? ""}
             onChange={(e) => onUpdateField("stakeholder_tradeoff_note", e.target.value)}
             placeholder="Explain Engineering sprint cap and Enterprise SAML compliance safeguard..."
-            className="w-full rounded border border-zinc-300 bg-white p-2 text-xs text-[var(--text-primary)] disabled:opacity-60"
+            className="w-full rounded border border-[var(--surface-border)] bg-black p-2 text-xs text-[var(--text-primary)] disabled:opacity-60"
           />
         </label>
       </div>

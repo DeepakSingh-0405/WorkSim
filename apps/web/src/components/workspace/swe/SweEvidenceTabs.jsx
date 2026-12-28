@@ -95,7 +95,7 @@ export function SweEvidenceTabs({
                   value={logQuery}
                   onChange={(e) => setLogQuery(e.target.value)}
                   placeholder="Search level, service, or message..."
-                  className="min-h-9 rounded border border-zinc-300 bg-white px-2.5 text-xs text-[var(--text-primary)]"
+                  className="min-h-9 rounded border border-[var(--surface-border)] bg-black px-2.5 text-xs text-white placeholder:text-[var(--text-muted)]"
                 />
               </div>
               {!isReadOnly && (
@@ -140,14 +140,14 @@ export function SweEvidenceTabs({
             <code>help</code>, <code>ls</code>, <code>logs ERROR</code>, <code>diff</code>, <code>status</code>.
           </p>
 
-          <div className="max-h-48 space-y-2 overflow-y-auto rounded border border-[var(--surface-border)] bg-zinc-950 p-3 font-mono text-xs text-zinc-100">
+          <div className="max-h-48 space-y-2 overflow-y-auto rounded border border-[var(--surface-border)] bg-black p-3 font-mono text-xs text-white">
             {terminalHistory.length === 0 ? (
-              <p className="text-zinc-400">Ready. Enter a simulated command below.</p>
+              <p className="text-[var(--text-muted)]">Ready. Enter a simulated command below.</p>
             ) : (
               terminalHistory.map((item) => (
                 <div key={item.id} className="space-y-1">
-                  <p className="text-emerald-300">$ {item.command}</p>
-                  <pre className="whitespace-pre-wrap text-zinc-200">{item.output}</pre>
+                  <p className="text-emerald-400">$ {item.command}</p>
+                  <pre className="whitespace-pre-wrap text-white">{item.output}</pre>
                 </div>
               ))
             )}
@@ -169,13 +169,13 @@ export function SweEvidenceTabs({
                 autoCapitalize="none"
                 spellCheck={false}
                 placeholder="help"
-                className="min-h-9 rounded border border-zinc-300 bg-white px-2.5 font-mono text-xs text-[var(--text-primary)] disabled:opacity-50"
+                className="min-h-9 rounded border border-[var(--surface-border)] bg-black px-2.5 font-mono text-xs text-white placeholder:text-[var(--text-muted)] disabled:opacity-50"
               />
             </div>
             <button
               type="submit"
               disabled={isReadOnly || isRunningCommand || !commandInput.trim()}
-              className="min-h-9 rounded bg-[var(--track-accent)] px-3 py-1.5 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50"
+              className="min-h-9 rounded bg-white px-3 py-1.5 text-xs font-medium text-black hover:opacity-90 disabled:opacity-50"
             >
               {isRunningCommand ? "Running..." : "Run"}
             </button>

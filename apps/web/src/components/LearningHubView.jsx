@@ -10,21 +10,31 @@ function slugifyDimension(name) {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 }
 
-export function LearningHubView({ userEmail, accessToken, initialHub, trackId }) {
+export function LearningHubView({
+  userEmail,
+  accessToken,
+  initialHub,
+  trackId,
+  initialQuery = "",
+}) {
   const [hub, setHub] = useState(initialHub);
   const [pendingResourceId, setPendingResourceId] = useState(null);
   const [errorMessage, setErrorMessage] = useState("");
   const [selectedDimension, setSelectedDimension] = useState("ALL");
+  const [searchQuery, setSearchQuery] = useState(initialQuery);
 
   const track = getTrackById(trackId);
   const resources = Array.isArray(hub?.resources) ? hub.resources : [];
   const skillEntries = Object.entries(hub?.skill_scores || {});
   const dimensions = Array.from(new Set(resources.map((item) => item.dimension)));
 
-  const visibleResources =
-    selectedDimension === "ALL"
-      ? resources
-      : resources.filter((item) => item.dimension === selectedDimension);
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const visibleResources = resources.filter((item) => {
+    if (selectedDimension !== "ALL" && item.dimension !== selectedDimension) return false;
+    if (!normalizedQuery) return true;
+    const haystack = `${item.title} ${item.topic} ${item.dimension} ${item.summary}`.toLowerCase();
+    return haystack.includes(normalizedQuery);
+  });
 
   async function handleToggleStudied(resource) {
     if (pendingResourceId || !accessToken) return;
@@ -46,39 +56,78 @@ export function LearningHubView({ userEmail, accessToken, initialHub, trackId })
   }
 
   return (
-    <AppShell userEmail={userEmail} activeTrack={trackId}>
+    <AppShell userEmail={userEmail} activeTrack={trackId} accessToken={accessToken}>
       <div className="space-y-6">
-        <header className="flex flex-wrap items-start justify-between gap-4">
+        <header className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--surface-border)] pb-5">
           <div className="space-y-1">
-            <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
+            <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+              Learning Hub · Dedicated Track Curriculum
+            </p>
+            <h1 className="text-2xl font-semibold tracking-tight text-white">
               {track ? `${track.name} Learning Hub` : "Learning Hub"}
             </h1>
             <p className="max-w-2xl text-sm text-[var(--text-muted)]">
-              Curated canonical references mapped directly to your evaluation rubric dimensions. Lower-scoring skills are
-              flagged first.
+              Search curated references aligned to your track rubrics. Automated external resource scraping integrates here in Chunk F9.
             </p>
           </div>
-          <Link
-            href="/dashboard"
-            className="inline-flex min-h-10 items-center rounded-md border border-[var(--surface-border)] bg-[var(--surface-card)] px-3 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-subtle)]"
-          >
-            Back to Dashboard
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <Link
+              href="/resources"
+              className="inline-flex min-h-10 items-center rounded border border-[var(--surface-border)] bg-black px-3 py-2 text-xs font-medium text-white hover:border-white"
+            >
+              Suggested Resources
+            </Link>
+            <Link
+              href="/dashboard"
+              className="inline-flex min-h-10 items-center rounded bg-white px-4 py-2 text-xs font-medium text-black hover:opacity-90"
+            >
+              Back to Dashboard
+            </Link>
+          </div>
         </header>
 
         {errorMessage && (
-          <p role="alert" className="rounded-md border border-red-300 bg-red-50 p-3 text-xs text-red-800">
+          <p role="alert" className="rounded border border-red-400/50 bg-black p-3 text-xs text-red-400">
             {errorMessage}
           </p>
         )}
 
+        {/* Search & Scraping Readiness Bar */}
+        <section
+          aria-label="Search Learning Hub resources"
+          className="rounded border border-[var(--surface-border)] bg-black p-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <input
+              type="search"
+              aria-label="Filter track resources"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={`Search ${track?.shortName || trackId} resources by topic, title, or rubric...`}
+              className="min-h-10 min-w-[220px] flex-1 rounded border border-[var(--surface-border)] bg-black px-3 text-xs text-white placeholder:text-[var(--text-muted)]"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                className="min-h-10 rounded border border-[var(--surface-border)] px-3 py-1.5 text-xs text-white hover:border-white"
+              >
+                Clear
+              </button>
+            )}
+            <span className="rounded border border-[var(--surface-border)] px-2.5 py-1.5 font-mono text-[10px] text-[var(--text-muted)]">
+              Live Scraping: Scheduled (F9)
+            </span>
+          </div>
+        </section>
+
         {skillEntries.length > 0 && (
           <section
             aria-labelledby="skill-graph-heading"
-            className="rounded-lg border border-[var(--surface-border)] bg-[var(--surface-card)] p-4"
+            className="rounded border border-[var(--surface-border)] bg-black p-4"
           >
-            <h2 id="skill-graph-heading" className="text-sm font-semibold text-[var(--text-primary)]">
-              Your Skill Snapshot
+            <h2 id="skill-graph-heading" className="text-sm font-semibold text-white">
+              Your Current Rubric Snapshot
             </h2>
             <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {skillEntries.map(([dimension, rawScore]) => {
@@ -87,16 +136,16 @@ export function LearningHubView({ userEmail, accessToken, initialHub, trackId })
                 return (
                   <li key={dimension} className="space-y-1">
                     <div className="flex items-center justify-between gap-2 text-xs">
-                      <label htmlFor={progressId} className="font-medium text-[var(--text-primary)]">
+                      <label htmlFor={progressId} className="font-medium text-white">
                         {dimension}
                       </label>
-                      <span className="text-[var(--text-muted)]">{score.toFixed(0)}%</span>
+                      <span className="font-mono text-[var(--text-muted)]">{score.toFixed(0)}%</span>
                     </div>
                     <progress
                       id={progressId}
                       max={100}
                       value={score}
-                      className="h-2 w-full overflow-hidden rounded accent-[var(--track-accent)]"
+                      className="h-1.5 w-full overflow-hidden rounded accent-white"
                     />
                   </li>
                 );
@@ -110,10 +159,10 @@ export function LearningHubView({ userEmail, accessToken, initialHub, trackId })
             <button
               type="button"
               onClick={() => setSelectedDimension("ALL")}
-              className={`min-h-9 rounded-md border px-3 py-1.5 text-xs font-medium ${
+              className={`min-h-9 rounded border px-3 py-1.5 text-xs font-medium ${
                 selectedDimension === "ALL"
-                  ? "border-[var(--track-accent)] bg-[var(--track-accent-soft)] text-[var(--text-primary)]"
-                  : "border-[var(--surface-border)] bg-[var(--surface-card)] text-[var(--text-muted)]"
+                  ? "border-white bg-white text-black"
+                  : "border-[var(--surface-border)] bg-black text-[var(--text-muted)] hover:border-white hover:text-white"
               }`}
             >
               All Dimensions ({resources.length})
@@ -123,10 +172,10 @@ export function LearningHubView({ userEmail, accessToken, initialHub, trackId })
                 key={dimension}
                 type="button"
                 onClick={() => setSelectedDimension(dimension)}
-                className={`min-h-9 rounded-md border px-3 py-1.5 text-xs font-medium ${
+                className={`min-h-9 rounded border px-3 py-1.5 text-xs font-medium ${
                   selectedDimension === dimension
-                    ? "border-[var(--track-accent)] bg-[var(--track-accent-soft)] text-[var(--text-primary)]"
-                    : "border-[var(--surface-border)] bg-[var(--surface-card)] text-[var(--text-muted)]"
+                    ? "border-white bg-white text-black"
+                    : "border-[var(--surface-border)] bg-black text-[var(--text-muted)] hover:border-white hover:text-white"
                 }`}
               >
                 {dimension}
@@ -136,13 +185,10 @@ export function LearningHubView({ userEmail, accessToken, initialHub, trackId })
         )}
 
         {visibleResources.length === 0 ? (
-          <section className="rounded-lg border border-[var(--surface-border)] bg-[var(--surface-card)] p-6">
+          <section className="rounded border border-[var(--surface-border)] bg-black p-6">
             <p className="text-sm text-[var(--text-muted)]">
-              No canonical resources are seeded for <strong>{track?.name || trackId}</strong> yet. Select{" "}
-              <Link href="/learn/swe" className="underline text-[var(--text-primary)]">
-                Software Engineering
-              </Link>{" "}
-              to study the active SWE curriculum.
+              No resources match <strong>{searchQuery || selectedDimension}</strong> in{" "}
+              <strong>{track?.name || trackId}</strong>.
             </p>
           </section>
         ) : (
@@ -153,37 +199,37 @@ export function LearningHubView({ userEmail, accessToken, initialHub, trackId })
               return (
                 <article
                   key={resource.id}
-                  className={`flex flex-col justify-between gap-4 rounded-lg border bg-[var(--surface-card)] p-5 ${
-                    resource.recommended ? "border-[var(--track-accent)]" : "border-[var(--surface-border)]"
+                  className={`flex flex-col justify-between gap-4 rounded border bg-black p-5 ${
+                    resource.recommended ? "border-white" : "border-[var(--surface-border)]"
                   }`}
                 >
                   <div className="space-y-3">
                     <header className="space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                        <span className="rounded bg-[var(--surface-subtle)] px-2 py-0.5 font-medium text-[var(--text-primary)]">
+                      <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+                        <span className="rounded border border-[var(--surface-border)] px-2 py-0.5 text-white">
                           {resource.dimension}
                         </span>
                         <span className="capitalize text-[var(--text-muted)]">
                           {resource.difficulty} · {resource.estimated_reading_minutes} min
                         </span>
                         {resource.recommended && (
-                          <span className="rounded bg-amber-100 px-2 py-0.5 font-medium text-amber-900">
-                            Recommended for Gap
+                          <span className="rounded border border-amber-400/50 px-2 py-0.5 text-amber-300">
+                            Skill Gap Target
                           </span>
                         )}
                         {resource.studied && (
-                          <span className="rounded bg-emerald-100 px-2 py-0.5 font-medium text-emerald-900">
+                          <span className="rounded border border-emerald-400/50 px-2 py-0.5 text-emerald-400">
                             Studied
                           </span>
                         )}
                       </div>
-                      <h2 className="text-base font-semibold text-[var(--text-primary)]">{resource.title}</h2>
+                      <h2 className="text-base font-semibold text-white">{resource.title}</h2>
                     </header>
 
                     <p className="text-sm leading-5 text-[var(--text-muted)]">{resource.summary}</p>
 
                     {resource.snippet && (
-                      <blockquote className="rounded border border-[var(--surface-border)] bg-[var(--surface-bg)] p-2.5 text-xs italic text-[var(--text-primary)]">
+                      <blockquote className="rounded border border-[var(--surface-border)] bg-black p-2.5 text-xs italic text-white">
                         {resource.snippet}
                       </blockquote>
                     )}
@@ -202,19 +248,19 @@ export function LearningHubView({ userEmail, accessToken, initialHub, trackId })
                       href={resource.source_url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex min-h-9 items-center rounded-md border border-[var(--surface-border)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-subtle)]"
+                      className="inline-flex min-h-9 items-center rounded border border-[var(--surface-border)] px-3 py-1.5 text-xs font-medium text-white hover:border-white"
                     >
-                      Read Source Reference
+                      Read Source ↗
                     </a>
 
                     <button
                       type="button"
                       onClick={() => handleToggleStudied(resource)}
                       disabled={Boolean(pendingResourceId)}
-                      className={`min-h-9 rounded-md px-3 py-1.5 text-xs font-medium disabled:opacity-50 ${
+                      className={`min-h-9 rounded px-3 py-1.5 text-xs font-medium disabled:opacity-50 ${
                         resource.studied
-                          ? "border border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100"
-                          : "bg-[var(--track-accent)] text-white hover:opacity-90"
+                          ? "border border-emerald-400/50 bg-black text-emerald-400 hover:border-emerald-300"
+                          : "bg-white text-black hover:opacity-90"
                       }`}
                     >
                       {isUpdating

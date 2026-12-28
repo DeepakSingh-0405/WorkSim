@@ -236,7 +236,7 @@ export function DevOpsDashboardPanels({
                 value={commandInput}
                 onChange={(e) => setCommandInput(e.target.value)}
                 placeholder="kubectl get pods | terraform lock-info | help"
-                className="min-h-8 flex-1 rounded border border-zinc-300 bg-white px-2.5 font-mono text-xs text-[var(--text-primary)] disabled:opacity-60"
+                className="min-h-8 flex-1 rounded border border-[var(--surface-border)] bg-black px-2.5 font-mono text-xs text-[var(--text-primary)] disabled:opacity-60"
               />
               <button
                 type="submit"

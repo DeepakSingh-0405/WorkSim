@@ -9,13 +9,13 @@ export function WorkspaceShell({
   return (
     <div className="space-y-4">
       {errorBanner && (
-        <div role="alert" className="rounded-md border border-red-300 bg-red-50 p-3 text-xs text-red-800">
+        <div role="alert" className="rounded border border-red-400/50 bg-black p-3 text-xs text-red-400">
           {errorBanner}
         </div>
       )}
 
       {statusBanner && (
-        <div role="status" className="rounded-md border border-emerald-300 bg-emerald-50 p-3 text-xs text-emerald-900">
+        <div role="status" className="rounded border border-emerald-400/50 bg-black p-3 text-xs text-emerald-400">
           {statusBanner}
         </div>
       )}

@@ -108,7 +108,7 @@ export function SalesCpqCalculator({
             disabled={isReadOnly}
             value={quote?.seats ?? 60}
             onChange={(e) => onUpdateField("seats", Number(e.target.value))}
-            className="w-full rounded border border-zinc-300 bg-white px-2.5 py-1.5 font-mono text-xs text-[var(--text-primary)] disabled:opacity-60"
+            className="w-full rounded border border-[var(--surface-border)] bg-black px-2.5 py-1.5 font-mono text-xs text-[var(--text-primary)] disabled:opacity-60"
           />
         </label>
 
@@ -122,7 +122,7 @@ export function SalesCpqCalculator({
             disabled={isReadOnly}
             value={quote?.discount_pct ?? 0}
             onChange={(e) => onUpdateField("discount_pct", Number(e.target.value))}
-            className="w-full rounded border border-zinc-300 bg-white px-2.5 py-1.5 font-mono text-xs text-[var(--text-primary)] disabled:opacity-60"
+            className="w-full rounded border border-[var(--surface-border)] bg-black px-2.5 py-1.5 font-mono text-xs text-[var(--text-primary)] disabled:opacity-60"
           />
         </label>
 
@@ -132,7 +132,7 @@ export function SalesCpqCalculator({
             disabled={isReadOnly}
             value={String(quote?.term_months ?? 12)}
             onChange={(e) => onUpdateField("term_months", Number(e.target.value))}
-            className="w-full rounded border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
+            className="w-full rounded border border-[var(--surface-border)] bg-black px-2.5 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
           >
             <option value="12">12 months</option>
             <option value="24">24 months</option>
@@ -146,7 +146,7 @@ export function SalesCpqCalculator({
             disabled={isReadOnly}
             value={quote?.payment_terms || "Net 90"}
             onChange={(e) => onUpdateField("payment_terms", e.target.value)}
-            className="w-full rounded border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
+            className="w-full rounded border border-[var(--surface-border)] bg-black px-2.5 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
           >
             <option value="Net 90">Net 90</option>
             <option value="Net 45">Net 45</option>
@@ -190,7 +190,7 @@ export function SalesCpqCalculator({
           value={quote?.close_plan_next_step ?? ""}
           onChange={(e) => onUpdateField("close_plan_next_step", e.target.value)}
           placeholder="e.g., CISO security sign-off Dec 10; CFO order form signature Dec 15"
-          className="w-full rounded border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
+          className="w-full rounded border border-[var(--surface-border)] bg-black px-2.5 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
         />
       </label>
     </div>

@@ -60,7 +60,7 @@ export function SalesCrmPipeline({
             value={strategy?.meddic_metrics ?? ""}
             onChange={(e) => onUpdateStrategy("meddic_metrics", e.target.value)}
             placeholder="e.g., $240k/yr manual audit savings (~4.2 month payback)"
-            className="w-full rounded border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
+            className="w-full rounded border border-[var(--surface-border)] bg-black px-2.5 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
           />
         </label>
 
@@ -72,7 +72,7 @@ export function SalesCrmPipeline({
             value={strategy?.economic_buyer ?? ""}
             onChange={(e) => onUpdateStrategy("economic_buyer", e.target.value)}
             placeholder="e.g., David Vance (CFO)"
-            className="w-full rounded border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
+            className="w-full rounded border border-[var(--surface-border)] bg-black px-2.5 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
           />
         </label>
 
@@ -84,7 +84,7 @@ export function SalesCrmPipeline({
             value={strategy?.champion ?? ""}
             onChange={(e) => onUpdateStrategy("champion", e.target.value)}
             placeholder="e.g., Maya Lin (VP Engineering)"
-            className="w-full rounded border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
+            className="w-full rounded border border-[var(--surface-border)] bg-black px-2.5 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
           />
         </label>
 
@@ -96,7 +96,7 @@ export function SalesCrmPipeline({
             value={strategy?.decision_criteria ?? ""}
             onChange={(e) => onUpdateStrategy("decision_criteria", e.target.value)}
             placeholder="e.g., SOC2 Type II + SAML SSO & <6m payback"
-            className="w-full rounded border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
+            className="w-full rounded border border-[var(--surface-border)] bg-black px-2.5 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
           />
         </label>
       </div>
@@ -110,7 +110,7 @@ export function SalesCrmPipeline({
             value={strategy?.identified_pain ?? ""}
             onChange={(e) => onUpdateStrategy("identified_pain", e.target.value)}
             placeholder="Manual compliance audits stall engineering releases..."
-            className="w-full rounded border border-zinc-300 bg-white p-2 text-xs text-[var(--text-primary)] disabled:opacity-60"
+            className="w-full rounded border border-[var(--surface-border)] bg-black p-2 text-xs text-[var(--text-primary)] disabled:opacity-60"
           />
         </label>
 
@@ -122,7 +122,7 @@ export function SalesCrmPipeline({
             value={strategy?.discovery_notes ?? ""}
             onChange={(e) => onUpdateStrategy("discovery_notes", e.target.value)}
             placeholder="Multi-threading plan across CFO, CISO, and VP Eng..."
-            className="w-full rounded border border-zinc-300 bg-white p-2 text-xs text-[var(--text-primary)] disabled:opacity-60"
+            className="w-full rounded border border-[var(--surface-border)] bg-black p-2 text-xs text-[var(--text-primary)] disabled:opacity-60"
           />
         </label>
       </div>

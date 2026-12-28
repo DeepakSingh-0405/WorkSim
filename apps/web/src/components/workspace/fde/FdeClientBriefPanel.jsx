@@ -51,7 +51,7 @@ export function FdeClientBriefPanel({
             disabled={isReadOnly}
             value={proposal?.cutover_strategy || "big_bang"}
             onChange={(e) => onUpdateProposal("cutover_strategy", e.target.value)}
-            className="w-full rounded border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
+            className="w-full rounded border border-[var(--surface-border)] bg-black px-2.5 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
           >
             <option value="big_bang">big_bang</option>
             <option value="zero_downtime_rolling">zero_downtime_rolling</option>
@@ -67,7 +67,7 @@ export function FdeClientBriefPanel({
             value={proposal?.stakeholder_next_step ?? ""}
             onChange={(e) => onUpdateProposal("stakeholder_next_step", e.target.value)}
             placeholder="e.g., Confirm InfoSec & Claire Novak sign-off ahead of Friday 22:00 UTC cutover"
-            className="w-full rounded border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
+            className="w-full rounded border border-[var(--surface-border)] bg-black px-2.5 py-1.5 text-xs text-[var(--text-primary)] disabled:opacity-60"
           />
         </label>
       </div>
@@ -81,7 +81,7 @@ export function FdeClientBriefPanel({
             value={proposal?.architecture_summary ?? ""}
             onChange={(e) => onUpdateProposal("architecture_summary", e.target.value)}
             placeholder="Describe HMAC-SHA256 verification and legacy schema normalization adapter..."
-            className="w-full rounded border border-zinc-300 bg-white p-2 text-xs text-[var(--text-primary)] disabled:opacity-60"
+            className="w-full rounded border border-[var(--surface-border)] bg-black p-2 text-xs text-[var(--text-primary)] disabled:opacity-60"
           />
         </label>
 
@@ -93,7 +93,7 @@ export function FdeClientBriefPanel({
             value={proposal?.dual_secret_rotation_plan ?? ""}
             onChange={(e) => onUpdateProposal("dual_secret_rotation_plan", e.target.value)}
             placeholder="Accept primary_secret and secondary_secret during 24h overlap before retiring old key..."
-            className="w-full rounded border border-zinc-300 bg-white p-2 text-xs text-[var(--text-primary)] disabled:opacity-60"
+            className="w-full rounded border border-[var(--surface-border)] bg-black p-2 text-xs text-[var(--text-primary)] disabled:opacity-60"
           />
         </label>
       </div>

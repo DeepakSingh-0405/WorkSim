@@ -194,7 +194,7 @@ export function PmDuckDbStudio({
           rows={4}
           value={sqlText}
           onChange={(e) => setSqlText(e.target.value)}
-          className="w-full rounded border border-zinc-300 bg-white p-2 font-mono text-xs text-[var(--text-primary)]"
+          className="w-full rounded border border-[var(--surface-border)] bg-black p-2 font-mono text-xs text-[var(--text-primary)]"
         />
         <div className="flex items-center gap-2">
           <button

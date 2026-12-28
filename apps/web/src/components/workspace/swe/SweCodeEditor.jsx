@@ -88,7 +88,7 @@ export function SweCodeEditor({
             path={currentPath}
             language={currentLanguage}
             value={files[currentPath] ?? ""}
-            theme="vs"
+            theme="vs-dark"
             saveViewState
             onChange={(value) => {
               if (!isReadOnly) {

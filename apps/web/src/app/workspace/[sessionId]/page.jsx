@@ -28,7 +28,7 @@ export default async function WorkspacePage({ params }) {
   } = await supabase.auth.getUser();
 
   if (!user) {
-    redirect(`/login?next=${encodeURIComponent(`/workspace/${sessionId}`)}`);
+    redirect("/");
   }
 
   const {

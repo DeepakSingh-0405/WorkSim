@@ -11,8 +11,8 @@ export const metadata = {
 export default async function DashboardPage() {
   if (!isSupabaseConfigured()) {
     return (
-      <main id="main-content" className="mx-auto flex min-h-dvh max-w-2xl flex-col justify-center gap-4 px-6 py-12">
-        <h1 className="text-2xl font-semibold text-[var(--text-primary)]">Dashboard Setup Required</h1>
+      <main id="main-content" className="mx-auto flex min-h-dvh max-w-2xl flex-col justify-center gap-4 bg-black px-6 py-12">
+        <h1 className="text-2xl font-semibold text-white">Dashboard Setup Required</h1>
         <p className="text-sm text-[var(--text-muted)]">
           Configure <code>NEXT_PUBLIC_SUPABASE_URL</code> and <code>NEXT_PUBLIC_SUPABASE_ANON_KEY</code> in{" "}
           <code>apps/web/.env.local</code>, then sign in to access your workspace dashboard.
@@ -20,7 +20,7 @@ export default async function DashboardPage() {
         <div>
           <Link
             href="/"
-            className="inline-flex min-h-10 items-center rounded-md border border-[var(--surface-border)] px-4 py-2 text-sm font-medium text-[var(--text-primary)]"
+            className="inline-flex min-h-10 items-center border border-[var(--surface-border)] px-4 py-2 text-sm font-medium text-white"
           >
             Back to home
           </Link>
@@ -35,7 +35,7 @@ export default async function DashboardPage() {
   } = await supabase.auth.getUser();
 
   if (!user) {
-    redirect("/login?next=/dashboard");
+    redirect("/");
   }
 
   const {
@@ -54,6 +54,10 @@ export default async function DashboardPage() {
     }
   } else {
     initialLoadError = "No active access token found. Please sign in again.";
+  }
+
+  if (initialProfile && !initialProfile.selected_track) {
+    redirect("/onboarding/track");
   }
 
   return (

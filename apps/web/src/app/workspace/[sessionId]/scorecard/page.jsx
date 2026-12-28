@@ -28,7 +28,7 @@ export default async function ScorecardPage({ params }) {
   } = await supabase.auth.getUser();
 
   if (!user) {
-    redirect(`/login?next=${encodeURIComponent(`/workspace/${sessionId}/scorecard`)}`);
+    redirect("/");
   }
 
   const {

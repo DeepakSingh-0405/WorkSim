@@ -336,7 +336,7 @@ export function DevOpsWorkspace({ accessToken, initialSession }) {
                     disabled={isReadOnly}
                     value={activeFiles?.[filePath] || ""}
                     onChange={(e) => handleChangeFileContent(filePath, e.target.value)}
-                    className="w-full rounded border border-zinc-300 bg-white p-2 font-mono text-xs text-[var(--text-primary)] disabled:opacity-60"
+                    className="w-full rounded border border-[var(--surface-border)] bg-black p-2 font-mono text-xs text-[var(--text-primary)] disabled:opacity-60"
                   />
                 </div>
               ))}
